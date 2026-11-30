@@ -1,0 +1,276 @@
+import { describe, it, expect, vi } from 'vitest';
+import { z } from 'zod';
+import { createAIProvider, stripJsonFences } from '@/lib/ai/provider';
+import { AIConfigError, AIProviderError } from '@/lib/ai/errors';
+import {
+  EarlyWarningReportSchema,
+  ClassWeakSpotsSchema,
+  StudyPlanSchema,
+  SchoolSummarySchema,
+  FeedbackDraftSchema,
+} from '@/lib/ai/schemas';
+
+const SampleSchema = z.object({ summary: z.string(), items: z.array(z.string()) });
+
+describe('AIProvider layer', () => {
+  it('[Review Focus #3] throws AIConfigError (503) when no API key is configured', () => {
+    expect(() => createAIProvider({})).toThrowError(AIConfigError);
+    try {
+      createAIProvider({});
+    } catch (e: unknown) {
+      expect((e as AIConfigError).status).toBe(503);
+      expect((e as AIConfigError).code).toBe('AI_NOT_CONFIGURED');
+    }
+  });
+
+  it('requires the matching key when AI_PROVIDER is explicitly set', () => {
+    expect(() =>
+      createAIProvider({ AI_PROVIDER: 'gemini', OPENAI_API_KEY: 'sk-test' })
+    ).toThrowError(AIConfigError);
+
+    expect(() =>
+      createAIProvider({ AI_PROVIDER: 'openai', GEMINI_API_KEY: 'gem-test' })
+    ).toThrowError(AIConfigError);
+
+    expect(() =>
+      createAIProvider({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: '   ' })
+    ).toThrowError(AIConfigError);
+  });
+
+  it('prefers gemini when AI_PROVIDER is unset and both keys are configured', () => {
+    const fakeGemini = { models: { generateContent: vi.fn() } };
+    const fakeOpenAI = { chat: { completions: { create: vi.fn() } } };
+    const provider = createAIProvider(
+      { GEMINI_API_KEY: 'gem-test', OPENAI_API_KEY: 'sk-test' },
+      { gemini: fakeGemini as never, openai: fakeOpenAI as never }
+    );
+    expect(provider.providerName).toBe('gemini');
+    expect(provider.modelName).toBe('gemini-2.5-flash');
+  });
+
+  it('[Review Focus #3] strips markdown JSON fences and validates structured output with Zod', async () => {
+    const fakeGemini = {
+      models: {
+        generateContent: vi.fn().mockResolvedValue({
+          text: '```json\n{"summary":"All good","items":["Recursion"]}\n```',
+        }),
+      },
+    };
+    const provider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
+      { gemini: fakeGemini as never }
+    );
+    const parsed = await provider.generateStructuredJSON({
+      systemPrompt: 'Return JSON',
+      userPrompt: 'Analyze',
+      schema: SampleSchema,
+    });
+    expect(parsed).toEqual({ summary: 'All good', items: ['Recursion'] });
+    expect(provider.providerName).toBe('gemini');
+    expect(fakeGemini.models.generateContent).toHaveBeenCalledWith({
+      model: 'gemini-2.5-flash',
+      contents: 'Analyze',
+      config: {
+        systemInstruction: 'Return JSON',
+        responseMimeType: 'application/json',
+      },
+    });
+  });
+
+  it('[Review Focus #3] throws AIProviderError (502) on malformed JSON or schema mismatch', async () => {
+    const fakeOpenAI = {
+      chat: {
+        completions: {
+          create: vi.fn().mockResolvedValue({
+            choices: [{ message: { content: '{"summary": 123}' } }],
+          }),
+        },
+      },
+    };
+    const provider = createAIProvider(
+      { AI_PROVIDER: 'openai', OPENAI_API_KEY: 'test-key' },
+      { openai: fakeOpenAI as never }
+    );
+    await expect(
+      provider.generateStructuredJSON({
+        systemPrompt: 'Return JSON',
+        userPrompt: 'Analyze',
+        schema: SampleSchema,
+      })
+    ).rejects.toMatchObject({
+      status: 502,
+      code: 'AI_PROVIDER_ERROR',
+    });
+    await expect(
+      provider.generateStructuredJSON({
+        systemPrompt: 'Return JSON',
+        userPrompt: 'Analyze',
+        schema: SampleSchema,
+      })
+    ).rejects.toBeInstanceOf(AIProviderError);
+  });
+
+  it('auto-detects openai when only OPENAI_API_KEY is present and supports chat responses', async () => {
+    const fakeOpenAI = {
+      chat: {
+        completions: {
+          create: vi.fn().mockResolvedValue({
+            choices: [{ message: { content: 'Focus on Recursion this week.' } }],
+          }),
+        },
+      },
+    };
+    const provider = createAIProvider(
+      { OPENAI_API_KEY: 'test-key' },
+      { openai: fakeOpenAI as never }
+    );
+    expect(provider.providerName).toBe('openai');
+    expect(provider.modelName).toBe('gpt-4o-mini');
+    const reply = await provider.generateChatResponse({
+      systemPrompt: 'Coach',
+      history: [{ role: 'USER', content: 'Hi' }],
+      userMessage: 'What next?',
+    });
+    expect(reply).toBe('Focus on Recursion this week.');
+    expect(fakeOpenAI.chat.completions.create).toHaveBeenCalledWith({
+      model: 'gpt-4o-mini',
+      messages: [
+        { role: 'system', content: 'Coach' },
+        { role: 'user', content: 'Hi' },
+        { role: 'user', content: 'What next?' },
+      ],
+    });
+  });
+
+  it('maps Gemini chat history roles USER -> user and ASSISTANT -> model', async () => {
+    const fakeGemini = {
+      models: {
+        generateContent: vi.fn().mockResolvedValue({
+          text: 'Let us review dynamic programming.',
+        }),
+      },
+    };
+    const provider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'gemini-2.5-pro' },
+      { gemini: fakeGemini as never }
+    );
+    const reply = await provider.generateChatResponse({
+      systemPrompt: 'Study coach',
+      history: [
+        { role: 'USER', content: 'Hello' },
+        { role: 'ASSISTANT', content: 'Hi! How can I help?' },
+      ],
+      userMessage: 'Help with DP',
+    });
+    expect(reply).toBe('Let us review dynamic programming.');
+    expect(fakeGemini.models.generateContent).toHaveBeenCalledWith({
+      model: 'gemini-2.5-pro',
+      contents: [
+        { role: 'user', parts: [{ text: 'Hello' }] },
+        { role: 'model', parts: [{ text: 'Hi! How can I help?' }] },
+        { role: 'user', parts: [{ text: 'Help with DP' }] },
+      ],
+      config: { systemInstruction: 'Study coach' },
+    });
+  });
+
+  it('wraps upstream SDK errors in AIProviderError (502)', async () => {
+    const fakeGemini = {
+      models: {
+        generateContent: vi.fn().mockRejectedValue(new Error('network timeout')),
+      },
+    };
+    const provider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
+      { gemini: fakeGemini as never }
+    );
+    await expect(
+      provider.generateChatResponse({
+        systemPrompt: 'Coach',
+        history: [],
+        userMessage: 'Hello',
+      })
+    ).rejects.toBeInstanceOf(AIProviderError);
+  });
+
+  it('stripJsonFences handles fenced and unfenced JSON cleanly', () => {
+    expect(stripJsonFences('  ```json\r\n{"a":1}\r\n```  ')).toBe('{"a":1}');
+    expect(stripJsonFences('```\n{"a":1}\n```')).toBe('{"a":1}');
+    expect(stripJsonFences('  {"a":1}  ')).toBe('{"a":1}');
+  });
+
+  it('validates all exported domain Zod schemas', () => {
+    expect(
+      EarlyWarningReportSchema.parse({
+        summary: '2 students need attention.',
+        flaggedStudents: [
+          {
+            studentId: 'stu-1',
+            studentName: 'Jordan Lee',
+            severity: 'HIGH',
+            rationale: 'Grade dropped below 65% with 2 missing labs.',
+            recommendedActions: ['Schedule office hours'],
+          },
+        ],
+      })
+    ).toBeTruthy();
+
+    expect(
+      ClassWeakSpotsSchema.parse({
+        summary: 'Students struggled with recursion.',
+        weakTopics: [
+          {
+            topic: 'Recursion',
+            averagePct: 62.5,
+            concern: 'Base cases frequently omitted.',
+            reteachStrategy: 'Walk through call-stack diagrams.',
+          },
+        ],
+        nextClassFocus: 'Trace recursive tree traversal.',
+      })
+    ).toBeTruthy();
+
+    expect(
+      StudyPlanSchema.parse({
+        overview: 'Focus on CS201 and MATH101 this week.',
+        priorities: [
+          {
+            courseCode: 'CS201',
+            topic: 'Graphs',
+            reason: 'Upcoming midterm and low quiz average.',
+            actionItems: ['Implement BFS and DFS'],
+          },
+        ],
+        weeklySchedule: [
+          {
+            day: 'Monday',
+            focus: 'CS201 Graphs',
+            tasks: ['Review adjacency lists'],
+          },
+        ],
+      })
+    ).toBeTruthy();
+
+    expect(
+      SchoolSummarySchema.parse({
+        executiveSummary: 'Overall attendance is 93%.',
+        highlights: ['CS department average rose 4%.'],
+        risksAndPriorities: ['MATH101 missing submission rate is elevated.'],
+        departmentNotes: [
+          {
+            department: 'Computer Science',
+            observation: 'Strong lab completion across sections.',
+          },
+        ],
+      })
+    ).toBeTruthy();
+
+    expect(
+      FeedbackDraftSchema.parse({
+        draftFeedback: 'Solid algorithm structure; watch edge cases on empty inputs.',
+        strengths: ['Clean modular helper functions'],
+        improvements: ['Add null/empty array guard'],
+      })
+    ).toBeTruthy();
+  });
+});
