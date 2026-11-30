@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env.local
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-wal
+prisma/*.db-shm
+.superpowers/
+.worktrees/
+coverage/
+tsconfig.tsbuildinfo
