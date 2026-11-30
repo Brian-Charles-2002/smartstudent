@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  coursesTaught      Course[]            @relation("TeacherCourses")
+  enrollments        Enrollment[]        @relation("StudentEnrollments")
+  assignmentsCreated Assignment[]        @relation("AssignmentCreator")
+  submissions        Submission[]        @relation("StudentSubmissions")
+  gradedSubmissions  Submission[]        @relation("SubmissionGrader")
+  attendanceRecords  AttendanceRecord[]  @relation("StudentAttendance")
+  recordedAttendance AttendanceRecord[]  @relation("AttendanceRecorder")
+  aiInsightsCreated  AIInsight[]         @relation("InsightCreator")
+  studyCoachMessages StudyCoachMessage[]
+  auditLogs          AuditLog[]          @relation("AuditActor")
+}
+
+model Term {
+  id        String   @id @default(cuid())
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  courses Course[]
+}
+
+model Course {
+  id          String   @id @default(cuid())
+  code        String
+  title       String
+  department  String
+  description String
+  termId      String
+  teacherId   String
+  createdAt   DateTime @default(now())
+
+  term              Term               @relation(fields: [termId], references: [id])
+  teacher           User               @relation("TeacherCourses", fields: [teacherId], references: [id])
+  enrollments       Enrollment[]
+  assignments       Assignment[]
+  attendanceRecords AttendanceRecord[]
+
+  @@unique([termId, code])
+}
+
+model Enrollment {
+  id         String    @id @default(cuid())
+  courseId   String
+  studentId  String
+  status     String    @default("ACTIVE")
+  enrolledAt DateTime  @default(now())
+  droppedAt  DateTime?
+
+  course  Course @relation(fields: [courseId], references: [id])
+  student User   @relation("StudentEnrollments", fields: [studentId], references: [id])
+
+  @@unique([courseId, studentId])
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String
+  topic       String
+  maxScore    Float
+  weight      Float
+  dueDate     DateTime
+  createdById String
+  createdAt   DateTime @default(now())
+
+  course      Course       @relation(fields: [courseId], references: [id])
+  createdBy   User         @relation("AssignmentCreator", fields: [createdById], references: [id])
+  submissions Submission[]
+}
+
+model Submission {
+  id           String    @id @default(cuid())
+  assignmentId String
+  studentId    String
+  content      String    @default("")
+  status       String    @default("MISSING")
+  isLate       Boolean   @default(false)
+  score        Float?
+  feedback     String?
+  submittedAt  DateTime?
+  gradedAt     DateTime?
+  gradedById   String?
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id])
+  student    User       @relation("StudentSubmissions", fields: [studentId], references: [id])
+  gradedBy   User?      @relation("SubmissionGrader", fields: [gradedById], references: [id])
+
+  @@unique([assignmentId, studentId])
+}
+
+model AttendanceRecord {
+  id           String  @id @default(cuid())
+  courseId     String
+  studentId    String
+  date         String
+  status       String
+  note         String?
+  recordedById String
+
+  course     Course @relation(fields: [courseId], references: [id])
+  student    User   @relation("StudentAttendance", fields: [studentId], references: [id])
+  recordedBy User   @relation("AttendanceRecorder", fields: [recordedById], references: [id])
+
+  @@unique([courseId, studentId, date])
+}
+
+model AIInsight {
+  id          String   @id @default(cuid())
+  scope       String
+  targetId    String
+  type        String
+  payloadJson String
+  provider    String
+  model       String
+  generatedAt DateTime @default(now())
+  createdById String
+
+  createdBy User @relation("InsightCreator", fields: [createdById], references: [id])
+
+  @@index([scope, targetId, type])
+}
+
+model StudyCoachMessage {
+  id        String   @id @default(cuid())
+  studentId String
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+
+  student User @relation(fields: [studentId], references: [id])
+
+  @@index([studentId, createdAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  action       String
+  entityType   String
+  entityId     String
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+}
