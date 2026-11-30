@@ -1,0 +1,80 @@
+import { SignJWT, jwtVerify } from 'jose';
+import type { NextResponse } from 'next/server';
+
+export type Role = 'ADMIN' | 'TEACHER' | 'STUDENT';
+
+export const SESSION_COOKIE_NAME = 'edupulse_session';
+
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+const DEV_FALLBACK_SECRET = 'edupulse-local-dev-jwt-secret-change-me';
+
+export interface SessionPayload {
+  userId: string;
+  role: Role;
+}
+
+let warnedMissingSecret = false;
+
+function getJwtSecret(): Uint8Array {
+  const configured = process.env.JWT_SECRET?.trim();
+  if (configured) {
+    return new TextEncoder().encode(configured);
+  }
+  if (!warnedMissingSecret) {
+    warnedMissingSecret = true;
+    console.warn('JWT_SECRET is not set; using local development fallback secret.');
+  }
+  return new TextEncoder().encode(DEV_FALLBACK_SECRET);
+}
+
+export function isValidRole(value: unknown): value is Role {
+  return value === 'ADMIN' || value === 'TEACHER' || value === 'STUDENT';
+}
+
+export async function signSessionToken(payload: SessionPayload): Promise<string> {
+  return new SignJWT({ userId: payload.userId, role: payload.role })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_MAX_AGE_SECONDS}s`)
+    .sign(getJwtSecret());
+}
+
+export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
+  if (!token) {
+    return null;
+  }
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret(), {
+      algorithms: ['HS256'],
+    });
+    if (typeof payload.userId !== 'string' || !payload.userId || !isValidRole(payload.role)) {
+      return null;
+    }
+    return {
+      userId: payload.userId,
+      role: payload.role,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setSessionCookie(res: NextResponse, token: string): void {
+  res.cookies.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_MAX_AGE_SECONDS,
+    secure: process.env.COOKIE_SECURE === 'true',
+  });
+}
+
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set(SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+    secure: process.env.COOKIE_SECURE === 'true',
+  });
+}
