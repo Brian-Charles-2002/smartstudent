@@ -157,32 +157,35 @@ export function AssignmentsTab({
     ? submissionByStudent.get(selectedStudent.studentId)
     : undefined;
 
-  // Populate grading form when switching assignment or student
+  // Reset transient grading messages and AI draft state only when switching assignment or student
   useEffect(() => {
-    if (!selectedAssignment || !selectedStudent) {
-      setScoreInput('');
-      setFeedbackInput('');
-      setTeacherNotes('');
-      setGradeError(null);
-      setGradeSuccess(null);
-      setAiError(null);
-      setAiDraftMeta(null);
-      return;
-    }
-
-    const existing = selectedAssignment.submissions.find(
-      (s) => s.studentId === selectedStudent.studentId
-    );
-    setScoreInput(
-      existing?.score !== null && existing?.score !== undefined ? String(existing.score) : ''
-    );
-    setFeedbackInput(existing?.feedback ?? '');
     setTeacherNotes('');
     setGradeError(null);
     setGradeSuccess(null);
     setAiError(null);
     setAiDraftMeta(null);
-  }, [selectedAssignment, selectedStudent]);
+  }, [selectedAssignmentId, selectedStudentId]);
+
+  // Populate score and feedback inputs from the active submission
+  useEffect(() => {
+    if (!selectedAssignmentId || !selectedStudentId) {
+      setScoreInput('');
+      setFeedbackInput('');
+      return;
+    }
+
+    setScoreInput(
+      selectedSubmission?.score !== null && selectedSubmission?.score !== undefined
+        ? String(selectedSubmission.score)
+        : ''
+    );
+    setFeedbackInput(selectedSubmission?.feedback ?? '');
+  }, [
+    selectedAssignmentId,
+    selectedStudentId,
+    selectedSubmission?.score,
+    selectedSubmission?.feedback,
+  ]);
 
   async function handleCreateAssignment(event: FormEvent) {
     event.preventDefault();

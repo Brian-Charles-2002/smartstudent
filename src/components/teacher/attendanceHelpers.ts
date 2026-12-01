@@ -71,6 +71,34 @@ export function buildAttendanceBatchPayload(
   return { date, records };
 }
 
+export interface AttendancePutRecord {
+  studentId: string;
+  status: AttendanceStatus;
+  note: string | null;
+}
+
+export interface AttendancePutBody {
+  date: string;
+  records: AttendancePutRecord[];
+}
+
+/**
+ * Converts a batch attendance payload into the PUT request body, explicitly
+ * sending `null` for cleared/empty notes so existing DB notes can be cleared.
+ */
+export function toAttendancePutBody(
+  payload: AttendanceBatchPayload
+): AttendancePutBody {
+  return {
+    date: payload.date,
+    records: payload.records.map((record) => ({
+      studentId: record.studentId,
+      status: record.status,
+      note: record.note ?? null,
+    })),
+  };
+}
+
 /**
  * Returns today's local calendar date in YYYY-MM-DD format.
  */

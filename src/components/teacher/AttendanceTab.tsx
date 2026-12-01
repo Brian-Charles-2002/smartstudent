@@ -14,6 +14,7 @@ import {
   ATTENDANCE_STATUS_OPTIONS,
   buildAttendanceBatchPayload,
   getTodayLocalDateString,
+  toAttendancePutBody,
   type AttendanceDraftEntry,
   type AttendanceStatus,
 } from './attendanceHelpers';
@@ -139,7 +140,7 @@ export function AttendanceTab({
       const response = await fetch(`/api/teacher/courses/${courseId}/attendance`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(toAttendancePutBody(payload)),
       });
 
       const json = (await response.json().catch(() => ({}))) as {
