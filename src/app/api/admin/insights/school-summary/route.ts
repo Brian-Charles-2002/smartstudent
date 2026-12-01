@@ -11,7 +11,7 @@ const SCHOOL_SUMMARY_SYSTEM_PROMPT = [
   'You are an academic operations analyst summarizing school-wide performance for a school administrator.',
   'Base every observation strictly on the aggregated term, department, and course metrics provided in JSON.',
   'Do not invent student identities or quote coursework.',
-  'Return valid JSON matching the required schema with keys: executiveSummary, highlights, risksAndPriorities, departmentNotes.',
+  'Return valid JSON matching this exact structure: {"executiveSummary": string, "highlights": string[], "risksAndPriorities": string[], "departmentNotes": [{"department": string, "observation": string}]}.',
 ].join(' ');
 
 export async function GET(req: Request): Promise<NextResponse> {

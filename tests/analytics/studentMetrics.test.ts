@@ -272,14 +272,19 @@ describe('studentMetrics analytics', () => {
     expect(weakSpots.topics.length).toBe(4);
     expect(weakSpots.courseAveragePct).not.toBeNull();
 
-    // Non-null topic averages should be sorted ascending; null averages (upcoming) last
-    const nonNullTopics = weakSpots.topics.filter((t) => t.averagePct !== null);
+    // Non-null topic averages should be sorted ascending by effectiveAveragePct ?? averagePct; null averages (upcoming) last
+    const nonNullTopics = weakSpots.topics.filter(
+      (t) => (t.effectiveAveragePct ?? t.averagePct) !== null
+    );
     for (let i = 1; i < nonNullTopics.length; i++) {
-      expect(nonNullTopics[i].averagePct!).toBeGreaterThanOrEqual(nonNullTopics[i - 1].averagePct!);
+      const curr = nonNullTopics[i].effectiveAveragePct ?? nonNullTopics[i].averagePct!;
+      const prev = nonNullTopics[i - 1].effectiveAveragePct ?? nonNullTopics[i - 1].averagePct!;
+      expect(curr).toBeGreaterThanOrEqual(prev);
     }
     const lastTopic = weakSpots.topics[weakSpots.topics.length - 1];
     expect(lastTopic.topic).toBe('Dynamic Programming');
     expect(lastTopic.averagePct).toBeNull();
+    expect(lastTopic.effectiveAveragePct).toBeNull();
   });
 
   it('computes student progress snapshot scoped strictly to active-term active enrollments', async () => {

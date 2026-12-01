@@ -39,6 +39,7 @@ const KNOWN_ACTIONS = [
   'ENROLLMENT_ADDED',
   'ENROLLMENT_DROPPED',
   'AI_INSIGHT_GENERATED',
+  'AI_COACH_CHAT',
   'ASSIGNMENT_CREATED',
   'SUBMISSION_SUBMITTED',
   'SUBMISSION_GRADED',
@@ -51,9 +52,9 @@ const KNOWN_ENTITY_TYPES = [
   'Course',
   'Enrollment',
   'AIInsight',
+  'StudyCoachMessage',
   'Assignment',
   'Submission',
-  'AttendanceRecord',
 ];
 
 const PAGE_LIMIT = 25;

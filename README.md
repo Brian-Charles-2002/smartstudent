@@ -41,10 +41,11 @@ Zero external database or cache services are required—data is stored locally i
 
    ```env
    DATABASE_URL="file:./dev.db"
+   # Required in production (NODE_ENV=production); dev/test uses a local fallback when omitted
    JWT_SECRET="replace-with-a-long-random-secret-for-local-dev"
 
-   # AI Provider ("gemini" or "openai")
-   AI_PROVIDER="gemini"
+   # Leave empty to auto-detect from configured API keys, or set explicitly to "gemini" or "openai"
+   AI_PROVIDER=""
    GEMINI_API_KEY=""
    GEMINI_MODEL="gemini-2.5-flash"
    OPENAI_API_KEY=""

@@ -95,6 +95,48 @@ describe('Auth & RBAC guards', () => {
     }
   });
 
+  it('rejects a stale-role JWT cookie with 401 when the user DB role changed', async () => {
+    const student = await prisma.user.findUniqueOrThrow({ where: { email: 'student12@edupulse.local' } });
+    const staleToken = await signSessionToken({ userId: student.id, role: 'STUDENT' });
+    await prisma.user.update({ where: { id: student.id }, data: { role: 'TEACHER' } });
+    try {
+      const req = new Request('http://localhost/api/auth/me', {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${staleToken}` },
+      });
+      await expect(requireSession(req)).rejects.toMatchObject({
+        status: 401,
+        code: 'SESSION_STALE',
+      });
+      expect((await meGET(req)).status).toBe(401);
+    } finally {
+      await prisma.user.update({ where: { id: student.id }, data: { role: 'STUDENT' } });
+    }
+  });
+
+  it('requires JWT_SECRET in production when VITEST is not set', async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevVitest = env.VITEST;
+    const prevSecret = env.JWT_SECRET;
+    try {
+      env.NODE_ENV = 'production';
+      delete env.VITEST;
+      delete env.JWT_SECRET;
+
+      await expect(signSessionToken({ userId: 'u-1', role: 'STUDENT' })).rejects.toThrow(
+        /JWT_SECRET/
+      );
+      await expect(verifySessionToken('some.jwt.token')).rejects.toThrow(/JWT_SECRET/);
+    } finally {
+      if (prevNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prevNodeEnv;
+      if (prevVitest === undefined) delete env.VITEST;
+      else env.VITEST = prevVitest;
+      if (prevSecret === undefined) delete env.JWT_SECRET;
+      else env.JWT_SECRET = prevSecret;
+    }
+  });
+
   it('returns 403 when role does not match requireRole', async () => {
     const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'prof.clarke@edupulse.local' } });
     const token = await signSessionToken({ userId: teacher.id, role: 'TEACHER' });

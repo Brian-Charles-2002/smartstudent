@@ -170,7 +170,7 @@ export default function StudentCourseWorkspacePage() {
       setDrafts((prev) => {
         const next = { ...prev };
         for (const item of assignments) {
-          if (next[item.id] === undefined) {
+          if (item.submissionStatus === 'GRADED' || next[item.id] === undefined) {
             next[item.id] = item.submission?.content ?? '';
           }
         }

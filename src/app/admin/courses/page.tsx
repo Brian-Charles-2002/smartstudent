@@ -948,12 +948,23 @@ export default function AdminCoursesPage() {
                     onChange={(e) => setEditTeacherId(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
+                    {!teachers.some((t) => t.id === editingCourse.teacherId) ? (
+                      <option value={editingCourse.teacherId}>
+                        {editingCourse.teacher.name} (Inactive)
+                      </option>
+                    ) : null}
                     {teachers.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
                       </option>
                     ))}
                   </select>
+                  {!teachers.some((t) => t.id === editingCourse.teacherId) ? (
+                    <p className="mt-1 text-[11px] text-amber-700">
+                      Current teacher is inactive. Keep as-is for metadata edits or choose an active
+                      teacher to reassign.
+                    </p>
+                  ) : null}
                 </div>
               </div>
 

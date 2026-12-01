@@ -99,11 +99,20 @@ export function summarizeCourseMetrics(
  */
 export function normalizeAttendanceDate(rawDate: string): string {
   const trimmed = rawDate.trim();
-  const normalized = trimmed.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
-    throw new DomainError(400, 'INVALID_DATE', 'Date must start with YYYY-MM-DD');
+  const match = /^(\d{4}-\d{2}-\d{2})(?:([T ])(.+))?$/.exec(trimmed);
+  if (!match) {
+    throw new DomainError(
+      400,
+      'INVALID_DATE',
+      'Date must be YYYY-MM-DD or a valid ISO timestamp'
+    );
   }
 
+  if (match[2] !== undefined && Number.isNaN(Date.parse(trimmed))) {
+    throw new DomainError(400, 'INVALID_DATE', 'Date is not a valid timestamp');
+  }
+
+  const normalized = match[1];
   const [y, m, d] = normalized.split('-').map(Number);
   const utcDate = new Date(Date.UTC(y, m - 1, d));
   if (

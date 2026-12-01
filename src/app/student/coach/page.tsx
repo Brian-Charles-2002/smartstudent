@@ -86,6 +86,7 @@ export default function StudentCoachPage() {
   } | null>(null);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const skipNextScrollRef = useRef(true);
 
   const loadStudyPlan = useCallback(async () => {
     setLoadingPlan(true);
@@ -111,6 +112,7 @@ export default function StudentCoachPage() {
   }, []);
 
   const loadChatHistory = useCallback(async () => {
+    skipNextScrollRef.current = true;
     setLoadingChat(true);
     setChatLoadError(null);
     try {
@@ -139,8 +141,14 @@ export default function StudentCoachPage() {
   }, [loadStudyPlan, loadChatHistory]);
 
   useEffect(() => {
+    if (skipNextScrollRef.current) {
+      if (!loadingChat) {
+        skipNextScrollRef.current = false;
+      }
+      return;
+    }
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, sendingChat]);
+  }, [messages.length, sendingChat, loadingChat]);
 
   async function handleGenerateStudyPlan() {
     setGeneratingPlan(true);
@@ -176,8 +184,9 @@ export default function StudentCoachPage() {
 
   async function sendChatMessage(rawText: string) {
     const trimmed = rawText.trim();
-    if (!trimmed || sendingChat) return;
+    if (!trimmed || loadingChat || sendingChat) return;
 
+    skipNextScrollRef.current = false;
     setSendingChat(true);
     setChatAIError(null);
     setLastFailedMessage(null);
@@ -443,7 +452,7 @@ export default function StudentCoachPage() {
                 <button
                   key={prompt}
                   type="button"
-                  disabled={sendingChat}
+                  disabled={loadingChat || sendingChat}
                   onClick={() => void sendChatMessage(prompt)}
                   className="rounded-full border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-left text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
                 >
@@ -569,7 +578,7 @@ export default function StudentCoachPage() {
             />
             <button
               type="submit"
-              disabled={sendingChat || !chatInput.trim()}
+              disabled={loadingChat || sendingChat || !chatInput.trim()}
               className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />

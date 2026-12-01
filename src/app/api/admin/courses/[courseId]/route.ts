@@ -37,7 +37,7 @@ export async function PATCH(
 
     const existing = await prisma.course.findUnique({
       where: { id: courseId },
-      select: { id: true },
+      select: { id: true, teacherId: true },
     });
     if (!existing) {
       throw new DomainError(404, 'NOT_FOUND', 'Course not found');
@@ -53,7 +53,7 @@ export async function PATCH(
       }
     }
 
-    if (parsed.teacherId !== undefined) {
+    if (parsed.teacherId !== undefined && parsed.teacherId !== existing.teacherId) {
       await validateActiveTeacher(parsed.teacherId);
     }
 

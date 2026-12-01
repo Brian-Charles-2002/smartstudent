@@ -562,7 +562,7 @@ export async function computeCourseMetrics(
       enrollments: {
         where: {
           status: 'ACTIVE',
-          student: { isActive: true },
+          student: { isActive: true, role: 'STUDENT' },
         },
         select: {
           student: {
@@ -685,7 +685,7 @@ export async function computeCourseWeakSpots(
       enrollments: {
         where: {
           status: 'ACTIVE',
-          student: { isActive: true },
+          student: { isActive: true, role: 'STUDENT' },
         },
         select: { studentId: true },
       },
@@ -804,8 +804,8 @@ export async function computeCourseWeakSpots(
       };
     })
     .sort((a, b) => {
-      const aSort = a.averagePct ?? a.effectiveAveragePct;
-      const bSort = b.averagePct ?? b.effectiveAveragePct;
+      const aSort = a.effectiveAveragePct ?? a.averagePct;
+      const bSort = b.effectiveAveragePct ?? b.averagePct;
       if (aSort === null && bSort === null) return a.topic.localeCompare(b.topic);
       if (aSort === null) return 1;
       if (bSort === null) return -1;
@@ -1108,7 +1108,7 @@ export async function computeSchoolAggregateMetrics(
       enrollments: {
         where: {
           status: 'ACTIVE',
-          student: { isActive: true },
+          student: { isActive: true, role: 'STUDENT' },
         },
         select: { studentId: true },
       },

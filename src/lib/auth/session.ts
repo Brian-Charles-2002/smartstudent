@@ -20,6 +20,9 @@ function getJwtSecret(): Uint8Array {
   if (configured) {
     return new TextEncoder().encode(configured);
   }
+  if (process.env.NODE_ENV === 'production' && !process.env.VITEST) {
+    throw new Error('JWT_SECRET must be set in production');
+  }
   if (!warnedMissingSecret) {
     warnedMissingSecret = true;
     console.warn('JWT_SECRET is not set; using local development fallback secret.');
@@ -43,8 +46,9 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
   if (!token) {
     return null;
   }
+  const secret = getJwtSecret();
   try {
-    const { payload } = await jwtVerify(token, getJwtSecret(), {
+    const { payload } = await jwtVerify(token, secret, {
       algorithms: ['HS256'],
     });
     if (typeof payload.userId !== 'string' || !payload.userId || !isValidRole(payload.role)) {

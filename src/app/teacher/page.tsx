@@ -195,7 +195,7 @@ export default function TeacherDashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-3xl font-bold text-slate-900">{totalSeats}</p>
-          <p className="mt-1 text-xs text-slate-500">Students across displayed courses</p>
+          <p className="mt-1 text-xs text-slate-500">Students in active-term courses</p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">

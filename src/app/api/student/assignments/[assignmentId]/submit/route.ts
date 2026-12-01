@@ -77,63 +77,65 @@ export async function POST(
     const rawBody = await parseJsonBody(req);
     const parsed = submitSchema.parse(rawBody);
 
-    const existing = await prisma.submission.findUnique({
-      where: {
-        assignmentId_studentId: {
-          assignmentId: assignment.id,
-          studentId: student.id,
-        },
-      },
-      select: {
-        id: true,
-        status: true,
-      },
-    });
-
-    if (existing?.status === 'GRADED') {
-      throw new DomainError(
-        409,
-        'ALREADY_GRADED',
-        'Submission has already been graded and cannot be modified'
-      );
-    }
-
     const now = new Date();
     const isLate = now.getTime() > assignment.dueDate.getTime();
 
-    const submission = await prisma.submission.upsert({
-      where: {
-        assignmentId_studentId: {
+    const submission = await prisma.$transaction(async (tx) => {
+      const existing = await tx.submission.findUnique({
+        where: {
+          assignmentId_studentId: {
+            assignmentId: assignment.id,
+            studentId: student.id,
+          },
+        },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
+
+      if (existing?.status === 'GRADED') {
+        throw new DomainError(
+          409,
+          'ALREADY_GRADED',
+          'Submission has already been graded and cannot be modified'
+        );
+      }
+
+      return tx.submission.upsert({
+        where: {
+          assignmentId_studentId: {
+            assignmentId: assignment.id,
+            studentId: student.id,
+          },
+        },
+        update: {
+          content: parsed.content,
+          status: 'SUBMITTED',
+          isLate,
+          submittedAt: now,
+        },
+        create: {
           assignmentId: assignment.id,
           studentId: student.id,
+          content: parsed.content,
+          status: 'SUBMITTED',
+          isLate,
+          submittedAt: now,
         },
-      },
-      update: {
-        content: parsed.content,
-        status: 'SUBMITTED',
-        isLate,
-        submittedAt: now,
-      },
-      create: {
-        assignmentId: assignment.id,
-        studentId: student.id,
-        content: parsed.content,
-        status: 'SUBMITTED',
-        isLate,
-        submittedAt: now,
-      },
-      select: {
-        id: true,
-        assignmentId: true,
-        studentId: true,
-        content: true,
-        status: true,
-        isLate: true,
-        score: true,
-        feedback: true,
-        submittedAt: true,
-        gradedAt: true,
-      },
+        select: {
+          id: true,
+          assignmentId: true,
+          studentId: true,
+          content: true,
+          status: true,
+          isLate: true,
+          score: true,
+          feedback: true,
+          submittedAt: true,
+          gradedAt: true,
+        },
+      });
     });
 
     await writeAuditLog({

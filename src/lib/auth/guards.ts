@@ -101,6 +101,10 @@ export async function requireSession(req?: Request): Promise<AuthUser> {
     throw new AuthError(401, 'UNAUTHORIZED', 'Session user is inactive or unavailable');
   }
 
+  if (payload.role !== user.role) {
+    throw new AuthError(401, 'SESSION_STALE', 'Session role changed; please sign in again');
+  }
+
   return {
     id: user.id,
     email: user.email,

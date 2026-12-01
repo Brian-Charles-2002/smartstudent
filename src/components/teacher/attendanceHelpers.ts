@@ -31,11 +31,17 @@ export const ATTENDANCE_STATUS_OPTIONS: ReadonlyArray<{
  * as a real calendar date.
  */
 export function normalizeAttendanceDateInput(dateInput: string): string {
-  const normalized = dateInput.trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+  const trimmed = dateInput.trim();
+  const match = /^(\d{4}-\d{2}-\d{2})(?:([T ])(.+))?$/.exec(trimmed);
+  if (!match) {
     throw new Error('Attendance date must be in YYYY-MM-DD format');
   }
 
+  if (match[2] !== undefined && Number.isNaN(Date.parse(trimmed))) {
+    throw new Error('Attendance date is not a valid timestamp');
+  }
+
+  const normalized = match[1];
   const [year, month, day] = normalized.split('-').map(Number);
   const utcDate = new Date(Date.UTC(year, month - 1, day));
   if (

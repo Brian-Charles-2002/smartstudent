@@ -315,6 +315,43 @@ describe('Admin API', () => {
     expect(patched.course.title).toBe('Distributed Systems II');
     expect(patched.course.teacherId).toBe(patel.id);
 
+    // Metadata-only edit succeeds when keeping an inactive current teacher, while reassigning to an inactive teacher fails
+    await prisma.user.update({ where: { id: patel.id }, data: { isActive: false } });
+    try {
+      const metadataOnlyRes = await coursePATCH(
+        new Request(`http://localhost/api/admin/courses/${course.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ teacherId: patel.id, title: 'Distributed Systems III' }),
+        }),
+        { params: Promise.resolve({ courseId: course.id }) }
+      );
+      expect(metadataOnlyRes.status).toBe(200);
+      expect((await metadataOnlyRes.json()).course.title).toBe('Distributed Systems III');
+
+      const reassignToInactiveRes = await coursePATCH(
+        new Request(`http://localhost/api/admin/courses/${course.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ teacherId: teacher.id }),
+        }),
+        { params: Promise.resolve({ courseId: course.id }) }
+      );
+      expect(reassignToInactiveRes.status).toBe(200);
+
+      const failInactiveReassign = await coursePATCH(
+        new Request(`http://localhost/api/admin/courses/${course.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ teacherId: patel.id }),
+        }),
+        { params: Promise.resolve({ courseId: course.id }) }
+      );
+      expect(failInactiveReassign.status).toBe(400);
+    } finally {
+      await prisma.user.update({ where: { id: patel.id }, data: { isActive: true } });
+    }
+
     const listCoursesRes = await coursesGET(
       new Request('http://localhost/api/admin/courses', { headers: { cookie: adminCookie } })
     );
