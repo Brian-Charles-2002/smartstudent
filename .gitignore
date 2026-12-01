@@ -10,3 +10,4 @@ prisma/*.db-shm
 .worktrees/
 coverage/
 tsconfig.tsbuildinfo
+next-env.d.ts
