@@ -157,12 +157,12 @@ export default function AdminCoursesPage() {
       setTeachers(loadedTeachers);
       setStudents(studentsJson.users ?? []);
 
-      if (!courseTermId && loadedTerms.length > 0) {
+      if (loadedTerms.length > 0) {
         const active = loadedTerms.find((t) => t.isActive) ?? loadedTerms[0];
-        setCourseTermId(active.id);
+        setCourseTermId((prev) => prev || active.id);
       }
-      if (!courseTeacherId && loadedTeachers.length > 0) {
-        setCourseTeacherId(loadedTeachers[0].id);
+      if (loadedTeachers.length > 0) {
+        setCourseTeacherId((prev) => prev || loadedTeachers[0].id);
       }
     } catch {
       setBanner({
@@ -172,7 +172,7 @@ export default function AdminCoursesPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedTermId, courseTermId, courseTeacherId]);
+  }, [selectedTermId]);
 
   useEffect(() => {
     void loadAll();
