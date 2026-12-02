@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Banknote,
   BookOpen,
   CalendarCheck,
+  ClipboardCheck,
   GraduationCap,
   RefreshCw,
   ShieldAlert,
@@ -24,6 +26,13 @@ import {
   YAxis,
 } from 'recharts';
 import { AIErrorBanner } from '@/components/AIErrorBanner';
+import {
+  formatCurrencyCents,
+  formatDateTime,
+  formatPct,
+  formatShortDate,
+} from '@/lib/admin/formatters';
+import type { CurrencyCollectionSummary } from '@/lib/admin/fees';
 import type { SchoolSummary } from '@/lib/ai/schemas';
 import type { SchoolAggregateMetrics } from '@/lib/analytics/studentMetrics';
 
@@ -62,28 +71,9 @@ interface OverviewResponse {
     activeByRole: { ADMIN: number; TEACHER: number; STUDENT: number };
   };
   latestInsight: SchoolSummaryInsight | null;
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function formatPct(value: number | null): string {
-  return value === null ? '—' : `${value.toFixed(1)}%`;
+  pendingApprovalsCount: number;
+  usdCollection: CurrencyCollectionSummary;
+  zwgCollection: CurrencyCollectionSummary;
 }
 
 export default function AdminOverviewPage() {
@@ -169,10 +159,14 @@ export default function AdminOverviewPage() {
     return (
       <div className="space-y-6">
         <div className="h-20 animate-pulse rounded-2xl bg-slate-200/70" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((idx) => (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          {[0, 1, 2, 3, 4].map((idx) => (
             <div key={idx} className="h-28 animate-pulse rounded-2xl bg-slate-200/70" />
           ))}
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="h-36 animate-pulse rounded-2xl bg-slate-200/70" />
+          <div className="h-36 animate-pulse rounded-2xl bg-slate-200/70" />
         </div>
         <div className="h-80 animate-pulse rounded-2xl bg-slate-200/70" />
       </div>
@@ -201,14 +195,43 @@ export default function AdminOverviewPage() {
     );
   }
 
-  const { kpis, activeTerm, userCounts, latestInsight } = data;
-  const chartData = kpis.departments.map((dept) => ({
-    department: dept.department,
-    averageGrade: dept.averageGrade ?? 0,
-    attendanceRate: dept.attendanceRate ?? 0,
-    atRiskCount: dept.atRiskCount,
-    courseCount: dept.courseCount,
+  const {
+    kpis,
+    activeTerm,
+    userCounts,
+    latestInsight,
+    pendingApprovalsCount,
+    usdCollection,
+    zwgCollection,
+  } = data;
+
+  const chartData = kpis.departments.map((area) => ({
+    learningArea: area.department,
+    averageGrade: area.averageGrade ?? 0,
+    attendanceRate: area.attendanceRate ?? 0,
+    atRiskCount: area.atRiskCount,
+    courseCount: area.courseCount,
   }));
+
+  const feeCards: Array<{
+    label: string;
+    badge: string;
+    accentClass: string;
+    summary: CurrencyCollectionSummary;
+  }> = [
+    {
+      label: 'USD Collection',
+      badge: 'USD Ledger',
+      accentClass: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+      summary: usdCollection,
+    },
+    {
+      label: 'ZWG Collection',
+      badge: 'ZWG Ledger',
+      accentClass: 'bg-sky-50 text-sky-700 ring-sky-200',
+      summary: zwgCollection,
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -232,8 +255,8 @@ export default function AdminOverviewPage() {
           </div>
           <p className="mt-1 text-sm text-slate-600">
             {activeTerm
-              ? `${formatDate(activeTerm.startDate)} – ${formatDate(activeTerm.endDate)} · ${userCounts.active} active accounts (${userCounts.activeByRole.ADMIN} admin, ${userCounts.activeByRole.TEACHER} teachers, ${userCounts.activeByRole.STUDENT} students)`
-              : 'Activate a term in Terms & Courses to scope school-wide KPIs and AI insights.'}
+              ? `${formatShortDate(activeTerm.startDate)} – ${formatShortDate(activeTerm.endDate)} · Grade 1–Form 6 · ${userCounts.active} active accounts (${userCounts.activeByRole.ADMIN} admin, ${userCounts.activeByRole.TEACHER} teachers, ${userCounts.activeByRole.STUDENT} scholars)`
+              : 'Activate a term in Classes, Terms & Subjects to scope school-wide KPIs and AI insights.'}
           </p>
         </div>
 
@@ -242,7 +265,13 @@ export default function AdminOverviewPage() {
             href="/admin/courses"
             className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           >
-            Manage Terms &amp; Courses
+            Classes &amp; Terms
+          </Link>
+          <Link
+            href="/admin/fees"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            Fee Ledger
           </Link>
           <button
             type="button"
@@ -255,12 +284,12 @@ export default function AdminOverviewPage() {
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Operational KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Enrolled Students
+              Enrolled Scholars
             </span>
             <div className="rounded-xl bg-sky-50 p-2 text-sky-600">
               <Users className="h-4 w-4" />
@@ -268,14 +297,15 @@ export default function AdminOverviewPage() {
           </div>
           <p className="mt-3 text-3xl font-bold text-slate-900">{kpis.enrolledStudentCount}</p>
           <p className="mt-1 text-xs text-slate-500">
-            {kpis.activeStudentCount} active student accounts · {kpis.activeEnrollmentCount} seats
+            {kpis.activeStudentCount} active pupil accounts · {kpis.activeEnrollmentCount} subject
+            seats
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Active Courses
+              Class Subjects
             </span>
             <div className="rounded-xl bg-indigo-50 p-2 text-indigo-600">
               <BookOpen className="h-4 w-4" />
@@ -283,7 +313,7 @@ export default function AdminOverviewPage() {
           </div>
           <p className="mt-3 text-3xl font-bold text-slate-900">{kpis.activeCourseCount}</p>
           <p className="mt-1 text-xs text-slate-500">
-            {kpis.activeTeacherCount} active faculty · {kpis.departments.length} departments
+            {kpis.activeTeacherCount} active teachers · {kpis.departments.length} learning areas
           </p>
         </div>
 
@@ -305,13 +335,13 @@ export default function AdminOverviewPage() {
               {formatPct(kpis.schoolAttendanceRate)} att.
             </span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">0–100% scale across active-term courses</p>
+          <p className="mt-1 text-xs text-slate-500">0–100% scale across active-term subjects</p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              At-Risk Students
+              At-Risk Scholars
             </span>
             <div className="rounded-xl bg-rose-50 p-2 text-rose-600">
               <ShieldAlert className="h-4 w-4" />
@@ -326,22 +356,120 @@ export default function AdminOverviewPage() {
             ) : null}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Flagged by deterministic grade, attendance &amp; missing-work thresholds
+            Flagged by ZIMSEC mark, attendance &amp; missing-work thresholds
           </p>
         </div>
+
+        <Link
+          href="/admin/approvals"
+          className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-indigo-300 hover:bg-indigo-50/20"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              Pending Approvals
+            </span>
+            <div
+              className={`rounded-xl p-2 ${
+                pendingApprovalsCount > 0
+                  ? 'bg-amber-50 text-amber-600'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              <ClipboardCheck className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2">
+            <p className="text-3xl font-bold text-slate-900">{pendingApprovalsCount}</p>
+            {pendingApprovalsCount > 0 ? (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                Needs review
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 text-xs text-slate-500 group-hover:text-indigo-700">
+            Stream transfers, subject changes &amp; leave →
+          </p>
+        </Link>
       </div>
 
-      {/* Department Chart + AI Executive Summary */}
+      {/* Strictly Separated Dual-Currency Fee Collection (USD & ZWG) */}
+      <div className="grid gap-4 md:grid-cols-2">
+        {feeCards.map(({ label, badge, accentClass, summary }) => (
+          <section
+            key={summary.currency}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-xl bg-slate-100 p-2 text-slate-700">
+                  <Banknote className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">{label}</h2>
+                  <p className="text-xs text-slate-500">
+                    {summary.invoiceCount} term invoices · {summary.collectionRatePct.toFixed(1)}%
+                    collected
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${accentClass}`}
+              >
+                {badge}
+              </span>
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 uppercase">Collected</p>
+                <p className="mt-0.5 text-base font-bold text-emerald-700">
+                  {formatCurrencyCents(summary.currency, summary.collectedCents)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 uppercase">Billed</p>
+                <p className="mt-0.5 text-base font-bold text-slate-900">
+                  {formatCurrencyCents(summary.currency, summary.billedCents)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500 uppercase">Outstanding</p>
+                <p className="mt-0.5 text-base font-bold text-amber-700">
+                  {formatCurrencyCents(summary.currency, summary.outstandingCents)}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                {summary.paidCount} paid · {summary.partialCount} partial · {summary.unpaidCount}{' '}
+                unpaid ·{' '}
+                <span className={summary.overdueCount > 0 ? 'font-semibold text-rose-700' : ''}>
+                  {summary.overdueCount} overdue (
+                  {formatCurrencyCents(summary.currency, summary.overdueCents)})
+                </span>
+              </span>
+              <Link
+                href="/admin/fees"
+                className="font-semibold text-indigo-600 hover:text-indigo-700"
+              >
+                Manage {summary.currency} Fees →
+              </Link>
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {/* Learning Area Chart + AI Executive Summary */}
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Department Performance Chart */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Department Performance Comparison
+                Learning Area Performance Comparison
               </h2>
               <p className="text-xs text-slate-500">
-                Average grade (%) and attendance rate (%) by academic department
+                Average mark (%) and attendance rate (%) across Zimbabwean learning areas
               </p>
             </div>
             <GraduationCap className="h-5 w-5 text-slate-400" />
@@ -349,7 +477,7 @@ export default function AdminOverviewPage() {
 
           {chartData.length === 0 ? (
             <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-500">
-              No active-term department metrics available yet.
+              No active-term learning area metrics available yet.
             </div>
           ) : (
             <div className="h-72 w-full min-w-0">
@@ -360,7 +488,7 @@ export default function AdminOverviewPage() {
                     margin={{ top: 10, right: 16, left: -12, bottom: 8 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="department" tick={{ fontSize: 12, fill: '#475569' }} />
+                    <XAxis dataKey="learningArea" tick={{ fontSize: 12, fill: '#475569' }} />
                     <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#475569' }} unit="%" />
                     <Tooltip
                       contentStyle={{
@@ -372,7 +500,7 @@ export default function AdminOverviewPage() {
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
                     <Bar
                       dataKey="averageGrade"
-                      name="Average Grade (%)"
+                      name="Average Mark (%)"
                       fill="#4f46e5"
                       radius={[6, 6, 0, 0]}
                     />
@@ -392,20 +520,20 @@ export default function AdminOverviewPage() {
 
           {kpis.departments.length > 0 ? (
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {kpis.departments.map((dept) => (
+              {kpis.departments.map((area) => (
                 <div
-                  key={dept.department}
+                  key={area.department}
                   className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs"
                 >
                   <div>
-                    <p className="font-semibold text-slate-900">{dept.department}</p>
+                    <p className="font-semibold text-slate-900">{area.department}</p>
                     <p className="text-slate-500">
-                      {dept.courseCount} courses · {dept.enrollmentCount} enrollments
+                      {area.courseCount} class subjects · {area.enrollmentCount} seats
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-semibold text-slate-800">{formatPct(dept.averageGrade)}</p>
-                    <p className="text-rose-600">{dept.atRiskCount} at-risk</p>
+                    <p className="font-semibold text-slate-800">{formatPct(area.averageGrade)}</p>
+                    <p className="text-rose-600">{area.atRiskCount} at-risk</p>
                   </div>
                 </div>
               ))}
@@ -419,9 +547,7 @@ export default function AdminOverviewPage() {
             <div>
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-indigo-600" />
-                <h2 className="text-base font-semibold text-slate-900">
-                  AI School-Wide Insights
-                </h2>
+                <h2 className="text-base font-semibold text-slate-900">AI School Summary</h2>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 Executive synthesis grounded in aggregated term metrics
@@ -491,7 +617,7 @@ export default function AdminOverviewPage() {
                 {latestInsight.payload.departmentNotes.length > 0 ? (
                   <div>
                     <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                      Department Notes
+                      Learning Area Notes
                     </h3>
                     <div className="mt-1.5 space-y-1.5">
                       {latestInsight.payload.departmentNotes.map((note, idx) => (
@@ -531,39 +657,44 @@ export default function AdminOverviewPage() {
         </section>
       </div>
 
-      {/* Course Aggregate Snapshot Table (zero assignment/grading controls) */}
+      {/* Class Subject Aggregate Snapshot Table (zero assignment/grading controls) */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Active-Term Course Health Snapshot
+              Active-Term Class Subject Snapshot
             </h2>
             <p className="text-xs text-slate-500">
-              Aggregate enrollment, grade average, attendance rate, and risk counts per course
+              Aggregate enrollment, mark average, attendance rate, and risk counts per subject
             </p>
           </div>
           <Link
             href="/admin/courses"
             className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
           >
-            Manage Courses →
+            Manage Subjects →
           </Link>
         </div>
 
         {kpis.courses.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No courses found for the active term.
+            No class subjects found for the active term.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Active-term class subject snapshot table"
+            className="overflow-x-auto"
+          >
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600 uppercase">
                 <tr>
-                  <th className="px-5 py-3">Course</th>
-                  <th className="px-5 py-3">Department</th>
-                  <th className="px-5 py-3">Instructor</th>
+                  <th className="px-5 py-3">Class Subject</th>
+                  <th className="px-5 py-3">Learning Area</th>
+                  <th className="px-5 py-3">Teacher</th>
                   <th className="px-5 py-3 text-right">Enrolled</th>
-                  <th className="px-5 py-3 text-right">Avg Grade</th>
+                  <th className="px-5 py-3 text-right">Avg Mark</th>
                   <th className="px-5 py-3 text-right">Attendance</th>
                   <th className="px-5 py-3 text-right">At-Risk</th>
                 </tr>

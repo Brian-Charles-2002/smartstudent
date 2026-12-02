@@ -33,25 +33,49 @@ const DEMO_ACCOUNTS: Array<{
 }> = [
   {
     role: 'ADMIN',
-    label: 'Admin',
-    name: 'Elena Vance',
+    label: 'School Head / Admin',
+    name: 'Mrs. Rudo Chimonyo',
     email: 'admin@edupulse.local',
     password: 'DemoPass123!',
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
   {
     role: 'TEACHER',
-    label: 'Teacher',
-    name: 'Dr. Marcus Clarke',
-    email: 'prof.clarke@edupulse.local',
+    label: 'Teacher · Form 4 Sci',
+    name: 'Mr. Farai Chikwanda',
+    email: 'mr.chikwanda@edupulse.local',
+    password: 'DemoPass123!',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  {
+    role: 'TEACHER',
+    label: 'Teacher · Upper 6',
+    name: 'Ms. Nomsa Dube',
+    email: 'ms.dube@edupulse.local',
     password: 'DemoPass123!',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   {
     role: 'STUDENT',
-    label: 'Student',
-    name: 'Ava Chen',
+    label: 'Student · Grade 6 East',
+    name: 'Tendai Mupfumi',
     email: 'student1@edupulse.local',
+    password: 'DemoPass123!',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  {
+    role: 'STUDENT',
+    label: 'Boarder · Grade 6 East',
+    name: 'Rumbidzai Sibanda',
+    email: 'student2@edupulse.local',
+    password: 'DemoPass123!',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  {
+    role: 'STUDENT',
+    label: 'Student · Form 4 Sci',
+    name: 'Takudzwa Mazorodze',
+    email: 'student9@edupulse.local',
     password: 'DemoPass123!',
     badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
   },
@@ -116,7 +140,7 @@ export default function LoginPage() {
             Sign in to EduPulse
           </h1>
           <p className="mt-1.5 text-sm text-slate-600">
-            Smart Student Management &amp; AI Academic Analytics
+            Zimbabwean Grade 1–Form 6 School Operations &amp; ZIMSEC Analytics
           </p>
         </div>
 

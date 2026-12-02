@@ -5,12 +5,18 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  Banknote,
   BookOpen,
+  CalendarClock,
   CalendarDays,
+  ClipboardCheck,
   ClipboardList,
+  FileSpreadsheet,
   GraduationCap,
+  Inbox,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   ScrollText,
   Sparkles,
@@ -27,7 +33,13 @@ export type NavIconName =
   | 'audit'
   | 'attendance'
   | 'coach'
-  | 'calendar';
+  | 'calendar'
+  | 'schedule'
+  | 'announcements'
+  | 'approvals'
+  | 'records'
+  | 'fees'
+  | 'requests';
 
 export interface NavItem {
   href: string;
@@ -56,6 +68,12 @@ const ICON_MAP: Record<NavIconName, LucideIcon> = {
   attendance: ClipboardList,
   coach: Sparkles,
   calendar: CalendarDays,
+  schedule: CalendarClock,
+  announcements: Megaphone,
+  approvals: ClipboardCheck,
+  records: FileSpreadsheet,
+  fees: Banknote,
+  requests: Inbox,
 };
 
 const ROLE_BADGE_STYLES: Record<Role, string> = {
@@ -186,15 +204,15 @@ export function AppShell({ user, navItems, children }: AppShellProps) {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
+    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex print:block print:bg-white">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64 lg:shrink-0 lg:border-r lg:border-slate-200">
+      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-screen lg:w-64 lg:shrink-0 lg:border-r lg:border-slate-200 print:hidden">
         {sidebarContent}
       </aside>
 
       {/* Mobile drawer overlay */}
       {mobileOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex lg:hidden print:hidden">
           <div
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
@@ -207,7 +225,7 @@ export function AppShell({ user, navItems, children }: AppShellProps) {
 
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden print:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
@@ -228,7 +246,7 @@ export function AppShell({ user, navItems, children }: AppShellProps) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:p-0">
           {children}
         </main>
       </div>
