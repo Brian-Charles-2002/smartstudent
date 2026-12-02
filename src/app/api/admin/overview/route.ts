@@ -1,4 +1,8 @@
 import { NextResponse } from 'next/server';
+import {
+  computeTermFeeSummary,
+  createEmptyCurrencySummary,
+} from '@/lib/admin/fees';
 import { getLatestSchoolSummaryInsight } from '@/lib/admin/helpers';
 import { computeSchoolAggregateMetrics } from '@/lib/analytics/studentMetrics';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
@@ -8,7 +12,7 @@ export async function GET(req: Request): Promise<NextResponse> {
   try {
     await requireRole(['ADMIN'], req);
 
-    const [kpis, activeTerm, groupedUsers] = await Promise.all([
+    const [kpis, activeTerm, groupedUsers, pendingApprovalsCount] = await Promise.all([
       computeSchoolAggregateMetrics(),
       prisma.term.findFirst({
         where: { isActive: true },
@@ -24,6 +28,9 @@ export async function GET(req: Request): Promise<NextResponse> {
       prisma.user.groupBy({
         by: ['role', 'isActive'],
         _count: { _all: true },
+      }),
+      prisma.approvalRequest.count({
+        where: { status: 'PENDING' },
       }),
     ]);
 
@@ -46,9 +53,18 @@ export async function GET(req: Request): Promise<NextResponse> {
       }
     }
 
-    const latestInsight = activeTerm
-      ? await getLatestSchoolSummaryInsight(activeTerm.id)
-      : null;
+    const [latestInsight, feeSummary] = activeTerm
+      ? await Promise.all([
+          getLatestSchoolSummaryInsight(activeTerm.id),
+          computeTermFeeSummary(prisma, activeTerm.id),
+        ])
+      : [
+          null,
+          {
+            usd: createEmptyCurrencySummary('USD'),
+            zwg: createEmptyCurrencySummary('ZWG'),
+          },
+        ];
 
     return NextResponse.json({
       kpis,
@@ -60,6 +76,9 @@ export async function GET(req: Request): Promise<NextResponse> {
         activeByRole,
       },
       latestInsight,
+      pendingApprovalsCount,
+      usdCollection: feeSummary.usd,
+      zwgCollection: feeSummary.zwg,
     });
   } catch (err) {
     return handleApiError(err);
