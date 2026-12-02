@@ -87,3 +87,14 @@ export const FeedbackDraftSchema = z.object({
 });
 
 export type FeedbackDraft = z.infer<typeof FeedbackDraftSchema>;
+
+/**
+ * Structured output schema for admin AI-assisted school announcement drafts.
+ */
+export const AnnouncementDraftSchema = z.object({
+  title: z.string(),
+  body: z.string(),
+  suggestedPriority: z.enum(['NORMAL', 'IMPORTANT', 'URGENT']),
+});
+
+export type AnnouncementDraft = z.infer<typeof AnnouncementDraftSchema>;
