@@ -882,55 +882,132 @@ describe('ZIMSEC Termly Report Cards, CSV Exports & Smart Term Rollover API', ()
         where: { email: 'student13@edupulse.local' },
       });
 
-      const res = await rolloverPOST(
+      try {
+        const res = await rolloverPOST(
+          new Request('http://localhost/api/admin/terms/rollover', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie: adminCookie },
+            body: JSON.stringify({
+              mode: 'YEAR_END',
+              sourceTermId: term3.id,
+              targetTerm: {
+                name: 'Term 1 2028 (Year-End Test)',
+                academicYear: 2028,
+                termNumber: 1,
+                startDate: '2028-01-11T00:00:00.000Z',
+                endDate: '2028-04-07T23:59:59.000Z',
+              },
+              activateTargetTerm: false,
+              cloneClassesAndSubjects: true,
+              carryPlacements: false,
+              promoteGradeLevels: ['GRADE_6', 'FORM_6'],
+            }),
+          })
+        );
+        expect(res.status).toBe(201);
+        const body = await res.json();
+        createdTermIds.push(body.targetTerm.id);
+
+        expect(body.summary.clonedClassesCount).toBe(5);
+        expect(body.summary.clonedSubjectsCount).toBe(12);
+        expect(body.summary.carriedPlacementsCount).toBe(0);
+        expect(body.summary.promotedStudentsCount).toBe(8);
+        expect(body.summary.graduatedStudentsCount).toBe(4);
+
+        const s1After = await prisma.studentProfile.findUniqueOrThrow({
+          where: { userId: s1.id },
+        });
+        const s13After = await prisma.studentProfile.findUniqueOrThrow({
+          where: { userId: s13.id },
+        });
+        expect(s1After.gradeLevel).toBe('GRADE_7');
+        expect(s1After.academicStatus).toBe('ACTIVE');
+        expect(s13After.gradeLevel).toBe('GRADUATED');
+        expect(s13After.academicStatus).toBe('GRADUATED');
+
+        // Empty placements & slots in new year-end term
+        const [placementsCount, slotsCount] = await Promise.all([
+          prisma.classPlacement.count({ where: { termId: body.targetTerm.id } }),
+          prisma.scheduleSlot.count({ where: { course: { termId: body.targetTerm.id } } }),
+        ]);
+        expect(placementsCount).toBe(0);
+        expect(slotsCount).toBe(0);
+      } finally {
+        for (const p of profilesToPromote) {
+          await prisma.studentProfile.updateMany({
+            where: { userId: p.userId },
+            data: {
+              gradeLevel: p.gradeLevel,
+              academicStatus: p.academicStatus,
+            },
+          });
+        }
+      }
+    });
+
+    it('carries placements and enrollments into an existing target term on INTRA_YEAR rollover when cloneClassesAndSubjects is false', async () => {
+      const adminCookie = await authCookie('admin@edupulse.local');
+      const term3 = await prisma.term.findFirstOrThrow({
+        where: { academicYear: 2026, termNumber: 3 },
+      });
+
+      // Step 1: Create an empty target term with cloned class/subject shells (carryPlacements: false)
+      const shellRes = await rolloverPOST(
         new Request('http://localhost/api/admin/terms/rollover', {
           method: 'POST',
           headers: { 'content-type': 'application/json', cookie: adminCookie },
           body: JSON.stringify({
-            mode: 'YEAR_END',
+            mode: 'INTRA_YEAR',
             sourceTermId: term3.id,
             targetTerm: {
-              name: 'Term 1 2028 (Year-End Test)',
-              academicYear: 2028,
+              name: 'Term 1 2029 (Pre-Cloned Shells Test)',
+              academicYear: 2029,
               termNumber: 1,
-              startDate: '2028-01-11T00:00:00.000Z',
-              endDate: '2028-04-07T23:59:59.000Z',
+              startDate: '2029-01-10T00:00:00.000Z',
+              endDate: '2029-04-05T23:59:59.000Z',
             },
             activateTargetTerm: false,
             cloneClassesAndSubjects: true,
             carryPlacements: false,
-            promoteGradeLevels: ['GRADE_6', 'FORM_6'],
           }),
         })
       );
-      expect(res.status).toBe(201);
-      const body = await res.json();
-      createdTermIds.push(body.targetTerm.id);
+      expect(shellRes.status).toBe(201);
+      const shellBody = await shellRes.json();
+      createdTermIds.push(shellBody.targetTerm.id);
+      expect(shellBody.summary.clonedClassesCount).toBe(5);
+      expect(shellBody.summary.clonedSubjectsCount).toBe(12);
+      expect(shellBody.summary.carriedPlacementsCount).toBe(0);
+      expect(shellBody.summary.carriedEnrollmentsCount).toBe(0);
 
-      expect(body.summary.clonedClassesCount).toBe(5);
-      expect(body.summary.clonedSubjectsCount).toBe(12);
-      expect(body.summary.carriedPlacementsCount).toBe(0);
-      expect(body.summary.promotedStudentsCount).toBe(8);
-      expect(body.summary.graduatedStudentsCount).toBe(4);
+      // Step 2: Carry placements & enrollments into that existing targetTermId with cloneClassesAndSubjects: false
+      const carryRes = await rolloverPOST(
+        new Request('http://localhost/api/admin/terms/rollover', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie: adminCookie },
+          body: JSON.stringify({
+            mode: 'INTRA_YEAR',
+            sourceTermId: term3.id,
+            targetTermId: shellBody.targetTerm.id,
+            activateTargetTerm: false,
+            cloneClassesAndSubjects: false,
+            carryPlacements: true,
+          }),
+        })
+      );
+      expect(carryRes.status).toBe(200);
+      const carryBody = await carryRes.json();
+      expect(carryBody.summary.clonedClassesCount).toBe(0);
+      expect(carryBody.summary.clonedSubjectsCount).toBe(0);
+      expect(carryBody.summary.carriedPlacementsCount).toBe(16);
+      expect(carryBody.summary.carriedEnrollmentsCount).toBeGreaterThanOrEqual(40);
 
-      const s1After = await prisma.studentProfile.findUniqueOrThrow({
-        where: { userId: s1.id },
-      });
-      const s13After = await prisma.studentProfile.findUniqueOrThrow({
-        where: { userId: s13.id },
-      });
-      expect(s1After.gradeLevel).toBe('GRADE_7');
-      expect(s1After.academicStatus).toBe('ACTIVE');
-      expect(s13After.gradeLevel).toBe('GRADUATED');
-      expect(s13After.academicStatus).toBe('GRADUATED');
-
-      // Empty placements & slots in new year-end term
-      const [placementsCount, slotsCount] = await Promise.all([
-        prisma.classPlacement.count({ where: { termId: body.targetTerm.id } }),
-        prisma.scheduleSlot.count({ where: { course: { termId: body.targetTerm.id } } }),
+      const [carriedPlacements, carriedEnrollments] = await Promise.all([
+        prisma.classPlacement.count({ where: { termId: shellBody.targetTerm.id } }),
+        prisma.enrollment.count({ where: { course: { termId: shellBody.targetTerm.id } } }),
       ]);
-      expect(placementsCount).toBe(0);
-      expect(slotsCount).toBe(0);
+      expect(carriedPlacements).toBe(16);
+      expect(carriedEnrollments).toBeGreaterThanOrEqual(40);
     });
   });
 });

@@ -231,8 +231,10 @@ export async function POST(req: Request): Promise<NextResponse> {
 
         const classIdMap = new Map<string, string>();
         const courseIdMap = new Map<string, string>();
+        const shouldCarryPlacements =
+          parsed.mode === 'INTRA_YEAR' && parsed.carryPlacements;
 
-        if (parsed.cloneClassesAndSubjects) {
+        if (parsed.cloneClassesAndSubjects || shouldCarryPlacements) {
           const sourceClasses = await tx.schoolClass.findMany({
             where: { termId: sourceTerm.id },
             select: {
@@ -261,6 +263,9 @@ export async function POST(req: Request): Promise<NextResponse> {
               classIdMap.set(srcClass.id, existingId);
               continue;
             }
+            if (!parsed.cloneClassesAndSubjects) {
+              continue;
+            }
             const createdClass = await tx.schoolClass.create({
               data: {
                 name: srcClass.name,
@@ -277,7 +282,7 @@ export async function POST(req: Request): Promise<NextResponse> {
             clonedClassesCount += 1;
           }
 
-          // Clone subjects (Course shells only — never ScheduleSlot, Assignment, Submission, Attendance)
+          // Match/clone subjects (Course shells only — never ScheduleSlot, Assignment, Submission, Attendance)
           const sourceCourses = await tx.course.findMany({
             where: { termId: sourceTerm.id },
             select: {
@@ -308,6 +313,9 @@ export async function POST(req: Request): Promise<NextResponse> {
               courseIdMap.set(srcCourse.id, existingId);
               continue;
             }
+            if (!parsed.cloneClassesAndSubjects) {
+              continue;
+            }
             const mappedClassId = srcCourse.schoolClassId
               ? classIdMap.get(srcCourse.schoolClassId) ?? null
               : null;
@@ -330,7 +338,7 @@ export async function POST(req: Request): Promise<NextResponse> {
           }
         }
 
-        if (parsed.mode === 'INTRA_YEAR' && parsed.carryPlacements) {
+        if (shouldCarryPlacements) {
           const activePlacements = await tx.classPlacement.findMany({
             where: {
               termId: sourceTerm.id,

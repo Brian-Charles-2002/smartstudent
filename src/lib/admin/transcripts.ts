@@ -371,6 +371,11 @@ async function computeClassRankings(
   };
 }
 
+interface ClassRankings {
+  positionsByStudentId: Map<string, number>;
+  classSize: number;
+}
+
 /**
  * Builds an official ZIMSEC Termly Report Card for a student without ever reading
  * raw Submission.content, Submission.feedback, or User.passwordHash.
@@ -379,6 +384,15 @@ export async function buildTermReportCard(
   studentId: string,
   termId?: string,
   now: Date = new Date()
+): Promise<TermReportCard> {
+  return buildTermReportCardInternal(studentId, termId, now);
+}
+
+async function buildTermReportCardInternal(
+  studentId: string,
+  termId?: string,
+  now: Date = new Date(),
+  precomputedRankings?: ClassRankings
 ): Promise<TermReportCard> {
   const term = await resolveTerm(termId);
 
@@ -581,7 +595,9 @@ export async function buildTermReportCard(
   let classSize = 0;
 
   if (activeSchoolClass) {
-    const rankings = await computeClassRankings(activeSchoolClass.id, term.id, now);
+    const rankings =
+      precomputedRankings ??
+      (await computeClassRankings(activeSchoolClass.id, term.id, now));
     classSize = rankings.classSize;
     if (student.isActive && overallAverage !== null) {
       position = rankings.positionsByStudentId.get(student.id) ?? null;
@@ -664,9 +680,11 @@ export async function buildClassReportCards(
     throw new DomainError(404, 'NOT_FOUND', 'School class was not found');
   }
 
+  const rankings = await computeClassRankings(schoolClass.id, schoolClass.termId, now);
+
   return Promise.all(
     schoolClass.placements.map((p) =>
-      buildTermReportCard(p.studentId, schoolClass.termId, now)
+      buildTermReportCardInternal(p.studentId, schoolClass.termId, now, rankings)
     )
   );
 }
