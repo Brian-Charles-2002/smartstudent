@@ -4,6 +4,26 @@ import { handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
 import { summarizeCourseMetrics } from '@/lib/teacher/helpers';
 
+const COURSE_LIST_SELECT = {
+  id: true,
+  code: true,
+  title: true,
+  department: true,
+  description: true,
+  termId: true,
+  teacherId: true,
+  createdAt: true,
+  term: {
+    select: {
+      id: true,
+      name: true,
+      startDate: true,
+      endDate: true,
+      isActive: true,
+    },
+  },
+} as const;
+
 export async function GET(req: Request): Promise<NextResponse> {
   try {
     const teacher = await requireRole(['TEACHER'], req);
@@ -11,8 +31,9 @@ export async function GET(req: Request): Promise<NextResponse> {
     const url = new URL(req.url);
     const includePastParam = url.searchParams.get('includePast')?.trim().toLowerCase();
     const includePast = includePastParam === 'true' || includePastParam === '1';
+    const todayUtc = new Date().toISOString().slice(0, 10);
 
-    const [activeTerm, rawCourses] = await Promise.all([
+    const [activeTerm, rawOwnedCourses, activeLeaves] = await Promise.all([
       prisma.term.findFirst({
         where: { isActive: true },
         select: {
@@ -27,31 +48,69 @@ export async function GET(req: Request): Promise<NextResponse> {
         where: includePast
           ? { teacherId: teacher.id }
           : { teacherId: teacher.id, term: { isActive: true } },
-        select: {
-          id: true,
-          code: true,
-          title: true,
-          department: true,
-          description: true,
-          termId: true,
-          teacherId: true,
-          createdAt: true,
-          term: {
-            select: {
-              id: true,
-              name: true,
-              startDate: true,
-              endDate: true,
-              isActive: true,
-            },
-          },
-        },
+        select: COURSE_LIST_SELECT,
         orderBy: [{ term: { isActive: 'desc' } }, { code: 'asc' }],
+      }),
+      prisma.approvalRequest.findMany({
+        where: {
+          type: 'TEACHER_LEAVE',
+          status: 'APPROVED',
+          substituteTeacherId: teacher.id,
+          leaveStartDate: { lte: todayUtc },
+          leaveEndDate: { gte: todayUtc },
+        },
+        select: {
+          requesterId: true,
+          courseId: true,
+        },
       }),
     ]);
 
+    let rawReliefCourses: typeof rawOwnedCourses = [];
+    if (activeLeaves.length > 0) {
+      const specificCourseIds = activeLeaves
+        .map((l) => l.courseId)
+        .filter((id): id is string => id !== null);
+      const fullCoverageRequesterIds = activeLeaves
+        .filter((l) => l.courseId === null)
+        .map((l) => l.requesterId);
+
+      const reliefConditions = [
+        ...(specificCourseIds.length > 0 ? [{ id: { in: specificCourseIds } }] : []),
+        ...(fullCoverageRequesterIds.length > 0
+          ? [{ teacherId: { in: fullCoverageRequesterIds } }]
+          : []),
+      ];
+
+      if (reliefConditions.length > 0) {
+        rawReliefCourses = await prisma.course.findMany({
+          where: {
+            term: { isActive: true },
+            teacherId: { not: teacher.id },
+            OR: reliefConditions,
+          },
+          select: COURSE_LIST_SELECT,
+          orderBy: [{ code: 'asc' }],
+        });
+      }
+    }
+
+    const seenIds = new Set<string>();
+    const combinedRawCourses = [
+      ...rawOwnedCourses.map((course) => {
+        seenIds.add(course.id);
+        return { ...course, isReliefCoverage: false };
+      }),
+      ...rawReliefCourses
+        .filter((course) => !seenIds.has(course.id))
+        .map((course) => {
+          seenIds.add(course.id);
+          return { ...course, isReliefCoverage: true };
+        }),
+    ];
+
     const courses = await Promise.all(
-      rawCourses.map(async (course) => {
+      combinedRawCourses.map(async (course) => {
         const metrics = await computeCourseMetrics(course.id);
         const summary = summarizeCourseMetrics(metrics);
         return {

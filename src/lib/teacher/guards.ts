@@ -10,6 +10,7 @@ export interface OwnedCourseRecord {
   termId: string;
   teacherId: string;
   createdAt: Date;
+  isReliefCoverage: boolean;
   term: {
     id: string;
     name: string;
@@ -26,11 +27,12 @@ export interface OwnedCourseRecord {
 
 export interface RequireOwnedCourseOptions {
   requireActiveTerm?: boolean;
+  now?: Date;
 }
 
 /**
- * Ensures the given course exists, is owned by the requesting teacher,
- * and (when requireActiveTerm is true) belongs to an active term.
+ * Ensures the given course exists, is owned by (or actively relief-covered by)
+ * the requesting teacher, and (when requireActiveTerm is true) belongs to an active term.
  */
 export async function requireOwnedCourse(
   courseId: string,
@@ -71,8 +73,33 @@ export async function requireOwnedCourse(
     throw new DomainError(404, 'NOT_FOUND', 'Course was not found');
   }
 
+  let isReliefCoverage = false;
   if (course.teacherId !== teacherId) {
-    throw new DomainError(403, 'FORBIDDEN', 'You do not have access to this course');
+    if (!course.term.isActive) {
+      throw new DomainError(403, 'FORBIDDEN', 'You do not have access to this course');
+    }
+
+    const todayUtc = (opts?.now ?? new Date()).toISOString().slice(0, 10);
+    const reliefApproval = await prisma.approvalRequest.findFirst({
+      where: {
+        type: 'TEACHER_LEAVE',
+        status: 'APPROVED',
+        substituteTeacherId: teacherId,
+        leaveStartDate: { lte: todayUtc },
+        leaveEndDate: { gte: todayUtc },
+        OR: [
+          { courseId: course.id },
+          { courseId: null, requesterId: course.teacherId },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (!reliefApproval) {
+      throw new DomainError(403, 'FORBIDDEN', 'You do not have access to this course');
+    }
+
+    isReliefCoverage = true;
   }
 
   if (opts?.requireActiveTerm && !course.term.isActive) {
@@ -83,7 +110,10 @@ export async function requireOwnedCourse(
     );
   }
 
-  return course;
+  return {
+    ...course,
+    isReliefCoverage,
+  };
 }
 
 export interface OwnedClassRecord {
