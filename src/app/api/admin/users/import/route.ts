@@ -64,36 +64,39 @@ export async function POST(req: Request): Promise<NextResponse> {
       })
     );
 
-    const createdUsers = await prisma.$transaction(async (tx) => {
-      const users = [];
-      for (const row of preparedRows) {
-        const user = await tx.user.create({
-          data: {
-            email: row.email,
-            name: row.name,
-            role: 'STUDENT',
-            isActive: true,
-            passwordHash: row.passwordHash,
-            studentProfile: {
-              create: {
-                studentNumber: row.studentNumber,
-                gradeLevel: row.gradeLevel,
-                scholarType: row.scholarType,
-                boardingHouse: row.boardingHouse,
-                guardianName: row.guardianName,
-                guardianEmail: row.guardianEmail,
-                guardianPhone: row.guardianPhone,
-                emergencyContact: row.emergencyContact,
-                academicStatus: 'ACTIVE',
+    const createdUsers = await prisma.$transaction(
+      async (tx) => {
+        const users = [];
+        for (const row of preparedRows) {
+          const user = await tx.user.create({
+            data: {
+              email: row.email,
+              name: row.name,
+              role: 'STUDENT',
+              isActive: true,
+              passwordHash: row.passwordHash,
+              studentProfile: {
+                create: {
+                  studentNumber: row.studentNumber,
+                  gradeLevel: row.gradeLevel,
+                  scholarType: row.scholarType,
+                  boardingHouse: row.boardingHouse,
+                  guardianName: row.guardianName,
+                  guardianEmail: row.guardianEmail,
+                  guardianPhone: row.guardianPhone,
+                  emergencyContact: row.emergencyContact,
+                  academicStatus: 'ACTIVE',
+                },
               },
             },
-          },
-          select: USER_PUBLIC_SELECT,
-        });
-        users.push(user);
-      }
-      return users;
-    });
+            select: USER_PUBLIC_SELECT,
+          });
+          users.push(user);
+        }
+        return users;
+      },
+      { timeout: 30000 }
+    );
 
     await writeAuditLog({
       actorId: admin.id,

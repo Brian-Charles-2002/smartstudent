@@ -225,7 +225,7 @@ export default function TeacherCourseWorkspacePage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Course Average
+              Subject Average
             </span>
             <FileSpreadsheet className="h-4 w-4 text-indigo-600" />
           </div>

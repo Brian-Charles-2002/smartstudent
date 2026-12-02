@@ -426,7 +426,7 @@ export default function StudentCoachPage() {
               </p>
               <p className="mt-1 max-w-xs text-xs text-slate-500">
                 Click &ldquo;Generate Plan&rdquo; to create a personalized weekly schedule tailored
-                to your courses and deadlines.
+                to your subjects and deadlines.
               </p>
             </div>
           )}

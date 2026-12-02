@@ -1141,6 +1141,200 @@ describe('School Approvals Queue & Relief Teacher Access', () => {
       const courseAfter = await prisma.course.findUniqueOrThrow({ where: { id: f2aSci.id } });
       expect(courseAfter.teacherId).toBe(mrsNcube.id);
     });
+
+    it('rejects concurrent relief double-booking (409 SCHEDULE_CONFLICT) and inactive-term subject-specific leave (409 TERM_INACTIVE)', async () => {
+      const adminCookie = await authCookie('admin@edupulse.local');
+      const activeTerm = await prisma.term.findFirstOrThrow({ where: { isActive: true } });
+      const mrMoyo = await prisma.user.findUniqueOrThrow({
+        where: { email: 'mr.moyo@edupulse.local' },
+      });
+      const mrsNcube = await prisma.user.findUniqueOrThrow({
+        where: { email: 'mrs.ncube@edupulse.local' },
+      });
+      const suffix = Date.now();
+
+      const reliefTeacher = await prisma.user.create({
+        data: {
+          email: `relief.free.${suffix}@edupulse.local`,
+          name: 'Free Relief Teacher',
+          passwordHash: 'hash',
+          role: 'TEACHER',
+          isActive: true,
+        },
+      });
+      createdUserIds.push(reliefTeacher.id);
+
+      const room = await prisma.room.create({
+        data: {
+          code: `CONC-${suffix.toString().slice(-4)}`,
+          name: 'Concurrent Relief Room',
+          building: 'Block R',
+          capacity: 30,
+          isActive: true,
+        },
+      });
+      createdRoomIds.push(room.id);
+
+      const courseA = await prisma.course.create({
+        data: {
+          code: `RELA-${suffix.toString().slice(-4)}`,
+          title: 'Concurrent Subject A',
+          department: 'Sciences',
+          description: 'Slot on Sat 14:00-15:00',
+          termId: activeTerm.id,
+          teacherId: mrMoyo.id,
+        },
+      });
+      const courseB = await prisma.course.create({
+        data: {
+          code: `RELB-${suffix.toString().slice(-4)}`,
+          title: 'Concurrent Subject B',
+          department: 'Sciences',
+          description: 'Overlapping Sat 14:30-15:30',
+          termId: activeTerm.id,
+          teacherId: mrsNcube.id,
+        },
+      });
+      createdCourseIds.push(courseA.id, courseB.id);
+
+      const slotA = await prisma.scheduleSlot.create({
+        data: {
+          courseId: courseA.id,
+          roomId: room.id,
+          dayOfWeek: 6,
+          startTime: '14:00',
+          endTime: '15:00',
+        },
+      });
+      const slotB = await prisma.scheduleSlot.create({
+        data: {
+          courseId: courseB.id,
+          roomId: room.id,
+          dayOfWeek: 6,
+          startTime: '14:30',
+          endTime: '15:30',
+        },
+      });
+      createdSlotIds.push(slotA.id, slotB.id);
+
+      const leaveA = await prisma.approvalRequest.create({
+        data: {
+          type: 'TEACHER_LEAVE',
+          status: 'PENDING',
+          requesterId: mrMoyo.id,
+          courseId: courseA.id,
+          leaveStartDate: utcDateShift(10),
+          leaveEndDate: utcDateShift(12),
+          reason: 'First concurrent leave',
+        },
+      });
+      const leaveBOverlap = await prisma.approvalRequest.create({
+        data: {
+          type: 'TEACHER_LEAVE',
+          status: 'PENDING',
+          requesterId: mrsNcube.id,
+          courseId: courseB.id,
+          leaveStartDate: utcDateShift(11),
+          leaveEndDate: utcDateShift(13),
+          reason: 'Overlapping concurrent leave',
+        },
+      });
+      const leaveBNonOverlap = await prisma.approvalRequest.create({
+        data: {
+          type: 'TEACHER_LEAVE',
+          status: 'PENDING',
+          requesterId: mrsNcube.id,
+          courseId: courseB.id,
+          leaveStartDate: utcDateShift(15),
+          leaveEndDate: utcDateShift(16),
+          reason: 'Non-overlapping leave',
+        },
+      });
+      createdApprovalIds.push(leaveA.id, leaveBOverlap.id, leaveBNonOverlap.id);
+
+      // Approve leaveA with reliefTeacher
+      const resA = await adminApprovalPATCH(
+        new Request(`http://localhost/api/admin/approvals/${leaveA.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'APPROVED', substituteTeacherId: reliefTeacher.id }),
+        }),
+        { params: Promise.resolve({ requestId: leaveA.id }) }
+      );
+      expect(resA.status).toBe(200);
+
+      // Overlapping dates + overlapping slot for same reliefTeacher -> 409 SCHEDULE_CONFLICT
+      const resOverlap = await adminApprovalPATCH(
+        new Request(`http://localhost/api/admin/approvals/${leaveBOverlap.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'APPROVED', substituteTeacherId: reliefTeacher.id }),
+        }),
+        { params: Promise.resolve({ requestId: leaveBOverlap.id }) }
+      );
+      expect(resOverlap.status).toBe(409);
+      expect((await resOverlap.json()).code).toBe('SCHEDULE_CONFLICT');
+
+      // Non-overlapping dates for same reliefTeacher -> 200
+      const resNonOverlap = await adminApprovalPATCH(
+        new Request(`http://localhost/api/admin/approvals/${leaveBNonOverlap.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'APPROVED', substituteTeacherId: reliefTeacher.id }),
+        }),
+        { params: Promise.resolve({ requestId: leaveBNonOverlap.id }) }
+      );
+      expect(resNonOverlap.status).toBe(200);
+
+      // Inactive-term subject-specific leave -> 409 TERM_INACTIVE
+      const pastTerm = await prisma.term.create({
+        data: {
+          name: `Inactive Leave Term ${suffix}`,
+          academicYear: 2023,
+          termNumber: 3,
+          startDate: new Date('2023-09-01'),
+          endDate: new Date('2023-12-01'),
+          isActive: false,
+        },
+      });
+      createdTermIds.push(pastTerm.id);
+
+      const pastCourse = await prisma.course.create({
+        data: {
+          code: `PAST-LV-${suffix.toString().slice(-4)}`,
+          title: 'Inactive Term Course',
+          department: 'Sciences',
+          description: 'Past term course',
+          termId: pastTerm.id,
+          teacherId: mrMoyo.id,
+        },
+      });
+      createdCourseIds.push(pastCourse.id);
+
+      const pastLeave = await prisma.approvalRequest.create({
+        data: {
+          type: 'TEACHER_LEAVE',
+          status: 'PENDING',
+          requesterId: mrMoyo.id,
+          courseId: pastCourse.id,
+          leaveStartDate: utcDateShift(20),
+          leaveEndDate: utcDateShift(21),
+          reason: 'Past term subject leave',
+        },
+      });
+      createdApprovalIds.push(pastLeave.id);
+
+      const pastRes = await adminApprovalPATCH(
+        new Request(`http://localhost/api/admin/approvals/${pastLeave.id}`, {
+          method: 'PATCH',
+          headers: { cookie: adminCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'APPROVED', substituteTeacherId: reliefTeacher.id }),
+        }),
+        { params: Promise.resolve({ requestId: pastLeave.id }) }
+      );
+      expect(pastRes.status).toBe(409);
+      expect((await pastRes.json()).code).toBe('TERM_INACTIVE');
+    });
   });
 
   describe('Relief teacher access (requireOwnedCourse & GET /api/teacher/courses)', () => {

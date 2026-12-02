@@ -82,6 +82,9 @@ export async function PATCH(
         headRemark: true,
         updatedById: true,
         updatedAt: true,
+        updatedBy: {
+          select: { name: true },
+        },
       },
     });
 

@@ -13,7 +13,7 @@ import { prisma } from '@/lib/db';
 const createSlotSchema = z.object({
   courseId: z.string().trim().min(1, 'courseId is required'),
   roomId: z.string().trim().min(1, 'roomId is required'),
-  dayOfWeek: z.number().int().min(1, 'dayOfWeek must be 1–7').max(7, 'dayOfWeek must be 1–7'),
+  dayOfWeek: z.number().int().min(1, 'dayOfWeek must be 1–6 (Mon–Sat)').max(6, 'dayOfWeek must be 1–6 (Mon–Sat)'),
   startTime: z.string().trim().min(1, 'startTime is required'),
   endTime: z.string().trim().min(1, 'endTime is required'),
 });

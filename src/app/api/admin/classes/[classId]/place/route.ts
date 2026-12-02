@@ -110,97 +110,100 @@ export async function POST(
       (subj) => subj.termId === schoolClass.termId
     );
 
-    const result = await prisma.$transaction(async (tx) => {
-      const existingActivePlacements = await tx.classPlacement.findMany({
-        where: { schoolClassId: schoolClass.id, status: 'ACTIVE' },
-        select: { studentId: true },
-      });
-      const existingActiveIds = new Set(existingActivePlacements.map((p) => p.studentId));
-      const newAdditions = uniqueStudentIds.filter((id) => !existingActiveIds.has(id)).length;
-      const projectedActiveCount = existingActiveIds.size + newAdditions;
-
-      if (projectedActiveCount > schoolClass.capacity) {
-        throw new DomainError(
-          409,
-          'CLASS_CAPACITY_EXCEEDED',
-          `Class ${schoolClass.name} capacity (${schoolClass.capacity}) would be exceeded (${projectedActiveCount} active placements)`
-        );
-      }
-
-      const placements = [];
-      for (const studentId of uniqueStudentIds) {
-        const placement = await tx.classPlacement.upsert({
-          where: {
-            studentId_termId: { studentId, termId: schoolClass.termId },
-          },
-          update: {
-            schoolClassId: schoolClass.id,
-            status: 'ACTIVE',
-            placedAt: new Date(),
-          },
-          create: {
-            schoolClassId: schoolClass.id,
-            studentId,
-            termId: schoolClass.termId,
-            status: 'ACTIVE',
-          },
-          select: {
-            id: true,
-            schoolClassId: true,
-            studentId: true,
-            termId: true,
-            status: true,
-            placedAt: true,
-          },
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const existingActivePlacements = await tx.classPlacement.findMany({
+          where: { schoolClassId: schoolClass.id, status: 'ACTIVE' },
+          select: { studentId: true },
         });
-        placements.push(placement);
-      }
+        const existingActiveIds = new Set(existingActivePlacements.map((p) => p.studentId));
+        const newAdditions = uniqueStudentIds.filter((id) => !existingActiveIds.has(id)).length;
+        const projectedActiveCount = existingActiveIds.size + newAdditions;
 
-      const skippedStudents: SkippedCompulsoryEnrollment[] = [];
-      let enrolledCount = 0;
+        if (projectedActiveCount > schoolClass.capacity) {
+          throw new DomainError(
+            409,
+            'CLASS_CAPACITY_EXCEEDED',
+            `Class ${schoolClass.name} capacity (${schoolClass.capacity}) would be exceeded (${projectedActiveCount} active placements)`
+          );
+        }
 
-      if (parsed.autoEnrollCompulsory && compulsorySubjects.length > 0) {
+        const placements = [];
         for (const studentId of uniqueStudentIds) {
-          const student = studentsById.get(studentId)!;
-          for (const subject of compulsorySubjects) {
-            try {
-              await assertStudentCanEnrollInCourse(tx, studentId, subject.id);
-              await tx.enrollment.upsert({
-                where: {
-                  courseId_studentId: { courseId: subject.id, studentId },
-                },
-                update: {
-                  status: 'ACTIVE',
-                  droppedAt: null,
-                },
-                create: {
-                  courseId: subject.id,
-                  studentId,
-                  status: 'ACTIVE',
-                  droppedAt: null,
-                },
-              });
-              enrolledCount += 1;
-            } catch (err) {
-              if (err instanceof DomainError) {
-                skippedStudents.push({
-                  studentId,
-                  studentName: student.name,
-                  courseId: subject.id,
-                  courseCode: subject.code,
-                  code: err.code,
-                  reason: err.message,
+          const placement = await tx.classPlacement.upsert({
+            where: {
+              studentId_termId: { studentId, termId: schoolClass.termId },
+            },
+            update: {
+              schoolClassId: schoolClass.id,
+              status: 'ACTIVE',
+              placedAt: new Date(),
+            },
+            create: {
+              schoolClassId: schoolClass.id,
+              studentId,
+              termId: schoolClass.termId,
+              status: 'ACTIVE',
+            },
+            select: {
+              id: true,
+              schoolClassId: true,
+              studentId: true,
+              termId: true,
+              status: true,
+              placedAt: true,
+            },
+          });
+          placements.push(placement);
+        }
+
+        const skippedStudents: SkippedCompulsoryEnrollment[] = [];
+        let enrolledCount = 0;
+
+        if (parsed.autoEnrollCompulsory && compulsorySubjects.length > 0) {
+          for (const studentId of uniqueStudentIds) {
+            const student = studentsById.get(studentId)!;
+            for (const subject of compulsorySubjects) {
+              try {
+                await assertStudentCanEnrollInCourse(tx, studentId, subject.id);
+                await tx.enrollment.upsert({
+                  where: {
+                    courseId_studentId: { courseId: subject.id, studentId },
+                  },
+                  update: {
+                    status: 'ACTIVE',
+                    droppedAt: null,
+                  },
+                  create: {
+                    courseId: subject.id,
+                    studentId,
+                    status: 'ACTIVE',
+                    droppedAt: null,
+                  },
                 });
-              } else {
-                throw err;
+                enrolledCount += 1;
+              } catch (err) {
+                if (err instanceof DomainError) {
+                  skippedStudents.push({
+                    studentId,
+                    studentName: student.name,
+                    courseId: subject.id,
+                    courseCode: subject.code,
+                    code: err.code,
+                    reason: err.message,
+                  });
+                } else {
+                  throw err;
+                }
               }
             }
           }
         }
-      }
 
-      return { placements, skippedStudents, enrolledCount };
-    });
+        return { placements, skippedStudents, enrolledCount };
+      },
+      { timeout: 30000 }
+    );
 
     await writeAuditLog({
       actorId: admin.id,

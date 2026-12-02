@@ -235,6 +235,7 @@ export default function TeacherRequestsPage() {
                   id="leaveEndDate"
                   type="date"
                   required
+                  min={leaveStartDate || undefined}
                   value={leaveEndDate}
                   onChange={(event) => setLeaveEndDate(event.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"

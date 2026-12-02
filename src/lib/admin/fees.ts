@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { strictDateSchema } from '@/lib/admin/dateSchema';
 import {
   getDivisionForLevel,
   GRADE_LEVELS,
@@ -64,19 +65,12 @@ export const createFeeTemplateSchema = z
     feeCategory: z.enum(FEE_CATEGORIES),
     currency: z.enum(CURRENCIES),
     amountCents: z.number().int().positive('amountCents must be greater than 0'),
-    dueDate: z.coerce.date(),
+    dueDate: strictDateSchema('dueDate'),
     division: z.enum(DIVISIONS).nullable().optional().default(null),
     gradeLevel: z.enum(GRADE_LEVELS).nullable().optional().default(null),
     scholarType: z.enum(FEE_SCHOLAR_TYPES).optional().default('ALL'),
   })
   .superRefine((data, ctx) => {
-    if (Number.isNaN(data.dueDate.getTime())) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['dueDate'],
-        message: 'Valid dueDate is required',
-      });
-    }
     if (data.division && data.gradeLevel) {
       const expected = getDivisionForLevel(data.gradeLevel);
       if (expected !== data.division) {
@@ -93,25 +87,15 @@ export const bulkGenerateInvoicesSchema = z.object({
   feeTemplateId: z.string().trim().min(1, 'feeTemplateId is required'),
 });
 
-export const createAdhocInvoiceSchema = z
-  .object({
-    studentId: z.string().trim().min(1, 'studentId is required'),
-    termId: z.string().trim().min(1, 'termId is required'),
-    title: z.string().trim().min(1, 'title is required').max(160),
-    feeCategory: z.enum(FEE_CATEGORIES),
-    currency: z.enum(CURRENCIES),
-    amountCents: z.number().int().positive('amountCents must be greater than 0'),
-    dueDate: z.coerce.date(),
-  })
-  .superRefine((data, ctx) => {
-    if (Number.isNaN(data.dueDate.getTime())) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['dueDate'],
-        message: 'Valid dueDate is required',
-      });
-    }
-  });
+export const createAdhocInvoiceSchema = z.object({
+  studentId: z.string().trim().min(1, 'studentId is required'),
+  termId: z.string().trim().min(1, 'termId is required'),
+  title: z.string().trim().min(1, 'title is required').max(160),
+  feeCategory: z.enum(FEE_CATEGORIES),
+  currency: z.enum(CURRENCIES),
+  amountCents: z.number().int().positive('amountCents must be greater than 0'),
+  dueDate: strictDateSchema('dueDate'),
+});
 
 export const recordPaymentSchema = z.object({
   currency: z.enum(CURRENCIES),
@@ -131,10 +115,7 @@ export const recordPaymentSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
-  paidAt: z.coerce
-    .date()
-    .refine((d) => !Number.isNaN(d.getTime()), 'Valid paidAt date is required')
-    .optional(),
+  paidAt: strictDateSchema('paidAt date').optional(),
 });
 
 export const FEE_TEMPLATE_INCLUDE = {
@@ -374,12 +355,16 @@ export async function computeTermFeeSummary(
 }
 
 /**
- * Generates a unique invoice number `INV-<year>-<seq>` without colliding with seeded or existing rows.
+ * Allocates `count` sequential unique invoice numbers `INV-<year>-<seq>` in a single prefix scan.
  */
-export async function generateUniqueInvoiceNumber(
+export async function allocateInvoiceNumbers(
   db: FeesDbClient,
-  year: number
-): Promise<string> {
+  year: number,
+  count: number
+): Promise<string[]> {
+  if (count <= 0) {
+    return [];
+  }
   const prefix = `INV-${year}-`;
   const existing = await db.studentInvoice.findMany({
     where: { invoiceNumber: { startsWith: prefix } },
@@ -397,18 +382,22 @@ export async function generateUniqueInvoiceNumber(
     }
   }
 
-  let nextSeq = maxSeq + 1;
-  while (true) {
-    const candidate = `${prefix}${String(nextSeq).padStart(4, '0')}`;
-    const clash = await db.studentInvoice.findUnique({
-      where: { invoiceNumber: candidate },
-      select: { id: true },
-    });
-    if (!clash) {
-      return candidate;
-    }
-    nextSeq += 1;
+  const numbers: string[] = [];
+  for (let i = 1; i <= count; i += 1) {
+    numbers.push(`${prefix}${String(maxSeq + i).padStart(4, '0')}`);
   }
+  return numbers;
+}
+
+/**
+ * Generates a unique invoice number `INV-<year>-<seq>` without colliding with seeded or existing rows.
+ */
+export async function generateUniqueInvoiceNumber(
+  db: FeesDbClient,
+  year: number
+): Promise<string> {
+  const [number] = await allocateInvoiceNumbers(db, year, 1);
+  return number;
 }
 
 function isGradeLevel(value: string): value is GradeLevel {

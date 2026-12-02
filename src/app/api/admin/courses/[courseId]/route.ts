@@ -38,7 +38,13 @@ export async function PATCH(
 
     const existing = await prisma.course.findUnique({
       where: { id: courseId },
-      select: { id: true, teacherId: true },
+      select: {
+        id: true,
+        teacherId: true,
+        schoolClass: {
+          select: { id: true, termId: true },
+        },
+      },
     });
     if (!existing) {
       throw new DomainError(404, 'NOT_FOUND', 'Course not found');
@@ -51,6 +57,13 @@ export async function PATCH(
       });
       if (!term) {
         throw new DomainError(404, 'NOT_FOUND', 'Term not found');
+      }
+      if (existing.schoolClass && existing.schoolClass.termId !== parsed.termId) {
+        throw new DomainError(
+          400,
+          'CLASS_TERM_MISMATCH',
+          'School class belongs to a different term than the target term'
+        );
       }
     }
 

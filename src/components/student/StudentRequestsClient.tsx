@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -104,8 +104,12 @@ export function StudentRequestsClient({
   const isSubjectChangeEligible =
     studentLevel !== null && ELIGIBLE_SUBJECT_LEVELS.has(studentLevel);
 
-  const filteredElectives = electiveCourses.filter((c) =>
-    subjectAction === 'ADD' ? !c.isEnrolled : c.isEnrolled
+  const filteredElectives = useMemo(
+    () =>
+      electiveCourses.filter((c) =>
+        subjectAction === 'ADD' ? !c.isEnrolled : c.isEnrolled
+      ),
+    [electiveCourses, subjectAction]
   );
 
   useEffect(() => {

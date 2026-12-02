@@ -258,7 +258,66 @@ describe('Admin API', () => {
         }),
         { params: Promise.resolve({ termId: orig.id }) }
       );
+      await prisma.term.deleteMany({ where: { id: next.id } });
     }
+  });
+
+  it('creates multiple terms in the same academicYear with distinct termNumber and rejects duplicate (academicYear, termNumber) with 409 DUPLICATE_TERM', async () => {
+    const adminCookie = await authCookie('admin@edupulse.local');
+
+    const term1Res = await termsPOST(
+      new Request('http://localhost/api/admin/terms', {
+        method: 'POST',
+        headers: { cookie: adminCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Term 1 2027',
+          academicYear: 2027,
+          termNumber: 1,
+          startDate: '2027-01-12T00:00:00.000Z',
+          endDate: '2027-04-02T00:00:00.000Z',
+        }),
+      })
+    );
+    expect(term1Res.status).toBe(201);
+    const { term: term1 } = await term1Res.json();
+    createdTermIds.push(term1.id);
+    expect(term1.academicYear).toBe(2027);
+    expect(term1.termNumber).toBe(1);
+
+    const term2Res = await termsPOST(
+      new Request('http://localhost/api/admin/terms', {
+        method: 'POST',
+        headers: { cookie: adminCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Term 2 2027',
+          academicYear: 2027,
+          termNumber: 2,
+          startDate: '2027-05-04T00:00:00.000Z',
+          endDate: '2027-08-06T00:00:00.000Z',
+        }),
+      })
+    );
+    expect(term2Res.status).toBe(201);
+    const { term: term2 } = await term2Res.json();
+    createdTermIds.push(term2.id);
+    expect(term2.academicYear).toBe(2027);
+    expect(term2.termNumber).toBe(2);
+
+    const dupRes = await termsPOST(
+      new Request('http://localhost/api/admin/terms', {
+        method: 'POST',
+        headers: { cookie: adminCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Term 1 2027 Duplicate',
+          academicYear: 2027,
+          termNumber: 1,
+          startDate: '2027-01-15T00:00:00.000Z',
+          endDate: '2027-04-05T00:00:00.000Z',
+        }),
+      })
+    );
+    expect(dupRes.status).toBe(409);
+    expect((await dupRes.json()).code).toBe('DUPLICATE_TERM');
   });
 
   it('creates and updates courses validating teacher role and exposes audit logs', async () => {

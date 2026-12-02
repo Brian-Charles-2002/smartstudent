@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { strictDateSchema } from '@/lib/admin/dateSchema';
 import { parseJsonBody } from '@/lib/admin/helpers';
 import {
   getNextGradeLevel,
@@ -14,8 +15,8 @@ const targetTermInputSchema = z.object({
   name: z.string().trim().min(1, 'Target term name is required').max(100),
   academicYear: z.number().int().min(2000).max(2100),
   termNumber: z.number().int().min(1).max(3),
-  startDate: z.coerce.date(),
-  endDate: z.coerce.date(),
+  startDate: strictDateSchema('startDate'),
+  endDate: strictDateSchema('endDate'),
 });
 
 const rawRolloverSchema = z.object({
@@ -27,8 +28,8 @@ const rawRolloverSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   academicYear: z.number().int().min(2000).max(2100).optional(),
   termNumber: z.number().int().min(1).max(3).optional(),
-  startDate: z.coerce.date().optional(),
-  endDate: z.coerce.date().optional(),
+  startDate: strictDateSchema('startDate').optional(),
+  endDate: strictDateSchema('endDate').optional(),
   activateTargetTerm: z.boolean().optional().default(false),
   cloneClassesAndSubjects: z.boolean().optional().default(true),
   carryPlacements: z.boolean().optional().default(false),

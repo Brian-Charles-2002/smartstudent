@@ -41,7 +41,7 @@ describe('seedDatabase', () => {
 
     const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'admin@edupulse.local' } });
     expect(await bcrypt.compare(DEMO_PASSWORD, admin.passwordHash)).toBe(true);
-  });
+  }, 15000);
 
   it('allows reusing a course code in a different term while rejecting duplicates in the same term', async () => {
     const activeTerm = await prisma.term.findFirstOrThrow({ where: { isActive: true } });

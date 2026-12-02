@@ -50,6 +50,18 @@ const PRIORITY_BADGE: Record<PriorityType, string> = {
   URGENT: 'bg-rose-50 text-rose-700 ring-rose-200',
 };
 
+function toLocalDateTimeInput(isoString: string | null): string {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
 function formatAudienceLabel(item: AnnouncementRow): string {
   if (item.audience === 'DIVISION') {
     return item.targetDivision === 'PRIMARY'
@@ -156,7 +168,7 @@ export default function AdminAnnouncementsPage() {
     setTargetClassId(item.targetClassId ?? classes[0]?.id ?? '');
     setPriority(item.priority);
     setIsPinned(item.isPinned);
-    setExpiresAt(item.expiresAt ? item.expiresAt.slice(0, 16) : '');
+    setExpiresAt(toLocalDateTimeInput(item.expiresAt));
     setFormError(null);
     setAiTopic('');
     setAiError(null);

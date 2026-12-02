@@ -182,6 +182,8 @@ export default function AdminCoursesPage() {
   // Term creation modal
   const [termModalOpen, setTermModalOpen] = useState(false);
   const [termName, setTermName] = useState('');
+  const [termAcademicYear, setTermAcademicYear] = useState('2027');
+  const [termNumber, setTermNumber] = useState('1');
   const [termStart, setTermStart] = useState('');
   const [termEnd, setTermEnd] = useState('');
   const [termActive, setTermActive] = useState(false);
@@ -356,6 +358,18 @@ export default function AdminCoursesPage() {
   async function handleCreateTerm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTermError(null);
+
+    const parsedYear = Number.parseInt(termAcademicYear, 10);
+    const parsedTermNumber = Number.parseInt(termNumber, 10);
+    if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > 2100) {
+      setTermError('Academic Year must be between 2000 and 2100.');
+      return;
+    }
+    if (!Number.isInteger(parsedTermNumber) || parsedTermNumber < 1 || parsedTermNumber > 3) {
+      setTermError('Term Number must be 1, 2, or 3.');
+      return;
+    }
+
     setTermSubmitting(true);
 
     try {
@@ -364,6 +378,8 @@ export default function AdminCoursesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: termName.trim(),
+          academicYear: parsedYear,
+          termNumber: parsedTermNumber,
           startDate: termStart,
           endDate: termEnd,
           isActive: termActive,
@@ -380,6 +396,8 @@ export default function AdminCoursesPage() {
 
       setTermModalOpen(false);
       setTermName('');
+      setTermAcademicYear('2027');
+      setTermNumber('1');
       setTermStart('');
       setTermEnd('');
       setTermActive(false);
@@ -1266,6 +1284,37 @@ export default function AdminCoursesPage() {
                   placeholder="Term 1 2027"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Academic Year
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={2000}
+                    max={2100}
+                    value={termAcademicYear}
+                    onChange={(e) => setTermAcademicYear(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Term Number
+                  </label>
+                  <select
+                    value={termNumber}
+                    onChange={(e) => setTermNumber(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="1">Term 1</option>
+                    <option value="2">Term 2</option>
+                    <option value="3">Term 3</option>
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

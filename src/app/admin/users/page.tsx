@@ -133,6 +133,7 @@ export default function AdminUsersPage() {
   const [createRole, setCreateRole] = useState<Role>('STUDENT');
   const [createPassword, setCreatePassword] = useState('');
   const [createActive, setCreateActive] = useState(true);
+  const [createIncludeProfile, setCreateIncludeProfile] = useState(false);
   const [createStudentNumber, setCreateStudentNumber] = useState('');
   const [createGradeLevel, setCreateGradeLevel] = useState<string>('FORM_1');
   const [createScholarType, setCreateScholarType] = useState<'DAY' | 'BOARDING'>('DAY');
@@ -148,6 +149,7 @@ export default function AdminUsersPage() {
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState<Role>('STUDENT');
+  const [editIncludeProfile, setEditIncludeProfile] = useState(false);
   const [editStudentNumber, setEditStudentNumber] = useState('');
   const [editGradeLevel, setEditGradeLevel] = useState<string>('FORM_1');
   const [editScholarType, setEditScholarType] = useState<'DAY' | 'BOARDING'>('DAY');
@@ -222,6 +224,7 @@ export default function AdminUsersPage() {
     setCreateRole('STUDENT');
     setCreatePassword('');
     setCreateActive(true);
+    setCreateIncludeProfile(false);
     setCreateStudentNumber('');
     setCreateGradeLevel('FORM_1');
     setCreateScholarType('DAY');
@@ -235,6 +238,24 @@ export default function AdminUsersPage() {
   async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCreateError(null);
+
+    const hasCreateProfileDetails =
+      createIncludeProfile ||
+      createScholarType === 'BOARDING' ||
+      createGradeLevel !== 'FORM_1' ||
+      createBoardingHouse.trim().length > 0 ||
+      createGuardianName.trim().length > 0 ||
+      createGuardianEmail.trim().length > 0 ||
+      createGuardianPhone.trim().length > 0 ||
+      createEmergencyContact.trim().length > 0;
+
+    if (createRole === 'STUDENT' && hasCreateProfileDetails && !createStudentNumber.trim()) {
+      setCreateError(
+        'Student Number is required when saving student profile, boarding, or guardian details.'
+      );
+      return;
+    }
+
     setCreateSubmitting(true);
 
     try {
@@ -294,6 +315,7 @@ export default function AdminUsersPage() {
     setEditingUser(user);
     setEditName(user.name);
     setEditRole(user.role);
+    setEditIncludeProfile(Boolean(user.studentProfile));
     setEditStudentNumber(user.studentProfile?.studentNumber ?? '');
     setEditGradeLevel(user.studentProfile?.gradeLevel ?? 'FORM_1');
     setEditScholarType(user.studentProfile?.scholarType ?? 'DAY');
@@ -310,6 +332,31 @@ export default function AdminUsersPage() {
     event.preventDefault();
     if (!editingUser) return;
     setEditError(null);
+
+    const hasEditProfileDetails =
+      editIncludeProfile ||
+      editScholarType === 'BOARDING' ||
+      editGradeLevel !== 'FORM_1' ||
+      editAcademicStatus !== 'ACTIVE' ||
+      editBoardingHouse.trim().length > 0 ||
+      editGuardianName.trim().length > 0 ||
+      editGuardianEmail.trim().length > 0 ||
+      editGuardianPhone.trim().length > 0 ||
+      editEmergencyContact.trim().length > 0;
+
+    if (
+      editRole === 'STUDENT' &&
+      !editingUser.studentProfile &&
+      hasEditProfileDetails &&
+      !editStudentNumber.trim()
+    ) {
+      setEditError({
+        message:
+          'Student Number is required when saving student profile, boarding, or guardian details.',
+      });
+      return;
+    }
+
     setEditSubmitting(true);
 
     try {
@@ -478,14 +525,28 @@ export default function AdminUsersPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ csvText, dryRun }),
       });
-      const json = (await response.json().catch(() => ({}))) as CsvImportResponse;
+      const json = (await response.json().catch(() => ({}))) as Partial<CsvImportResponse>;
+
+      if (!response.ok && !Array.isArray(json.errors)) {
+        setImportError(json.error ?? 'CSV import failed.');
+        return;
+      }
 
       if (!response.ok && response.status !== 400) {
         setImportError(json.error ?? 'CSV import request failed.');
         return;
       }
 
-      setImportResult(json);
+      const normalized: CsvImportResponse = {
+        ...json,
+        dryRun: Boolean(json.dryRun),
+        validCount: typeof json.validCount === 'number' ? json.validCount : 0,
+        importedCount: json.importedCount,
+        errors: Array.isArray(json.errors) ? json.errors : [],
+        previewRows: Array.isArray(json.previewRows) ? json.previewRows : [],
+      };
+
+      setImportResult(normalized);
 
       if (!dryRun && response.ok) {
         setImportOpen(false);
@@ -493,7 +554,7 @@ export default function AdminUsersPage() {
         setImportResult(null);
         setBanner({
           type: 'success',
-          message: `Imported ${json.importedCount ?? json.validCount} pupil accounts.`,
+          message: `Imported ${normalized.importedCount ?? normalized.validCount} pupil accounts.`,
         });
         await fetchUsers();
       } else if (!dryRun && !response.ok) {
@@ -899,9 +960,30 @@ export default function AdminUsersPage() {
 
               {createRole === 'STUDENT' ? (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <p className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
-                    Scholar &amp; Guardian Profile (Optional if adding profile later)
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
+                      Scholar &amp; Guardian Profile
+                    </p>
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={
+                          createIncludeProfile ||
+                          createStudentNumber.trim().length > 0 ||
+                          createScholarType === 'BOARDING' ||
+                          createGradeLevel !== 'FORM_1' ||
+                          createBoardingHouse.trim().length > 0 ||
+                          createGuardianName.trim().length > 0 ||
+                          createGuardianEmail.trim().length > 0 ||
+                          createGuardianPhone.trim().length > 0 ||
+                          createEmergencyContact.trim().length > 0
+                        }
+                        onChange={(e) => setCreateIncludeProfile(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                      />
+                      Include Student Profile
+                    </label>
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700">
@@ -1111,9 +1193,33 @@ export default function AdminUsersPage() {
 
               {editRole === 'STUDENT' ? (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <p className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
-                    Scholar &amp; Guardian Details
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
+                      Scholar &amp; Guardian Details
+                    </p>
+                    {!editingUser.studentProfile ? (
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={
+                            editIncludeProfile ||
+                            editStudentNumber.trim().length > 0 ||
+                            editScholarType === 'BOARDING' ||
+                            editGradeLevel !== 'FORM_1' ||
+                            editAcademicStatus !== 'ACTIVE' ||
+                            editBoardingHouse.trim().length > 0 ||
+                            editGuardianName.trim().length > 0 ||
+                            editGuardianEmail.trim().length > 0 ||
+                            editGuardianPhone.trim().length > 0 ||
+                            editEmergencyContact.trim().length > 0
+                          }
+                          onChange={(e) => setEditIncludeProfile(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                        />
+                        Include Student Profile
+                      </label>
+                    ) : null}
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700">

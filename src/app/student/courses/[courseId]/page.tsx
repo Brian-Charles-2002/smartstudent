@@ -364,7 +364,7 @@ export default function StudentCourseWorkspacePage() {
           </div>
 
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-xs">
-            <p className="font-semibold text-slate-900">Instructor</p>
+            <p className="font-semibold text-slate-900">Teacher</p>
             <p className="mt-0.5 text-slate-700">{course.teacher.name}</p>
             <p className="text-slate-500">{course.teacher.email}</p>
           </div>

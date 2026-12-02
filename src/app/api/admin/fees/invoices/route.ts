@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
+  allocateInvoiceNumbers,
   assertActiveStudentForInvoice,
   bulkGenerateInvoicesSchema,
   computeInvoiceStatus,
@@ -39,17 +40,18 @@ export async function GET(req: Request): Promise<NextResponse> {
       where: {
         ...(termId ? { termId } : {}),
         ...(studentId ? { studentId } : {}),
-        ...(currency ? { currency } : {}),
       },
       include: STUDENT_INVOICE_INCLUDE,
       orderBy: [{ createdAt: 'desc' }, { invoiceNumber: 'desc' }],
     });
 
     const formatted = records.map((inv) => formatStudentInvoice(inv, now));
-    const filtered = statusFilter
-      ? formatted.filter((inv) => inv.status === statusFilter)
-      : formatted;
-    const summary = summarizeInvoicesByCurrency(filtered, now);
+    const summary = summarizeInvoicesByCurrency(formatted, now);
+    const filtered = formatted.filter(
+      (inv) =>
+        (!currency || inv.currency === currency) &&
+        (!statusFilter || inv.status === statusFilter)
+    );
 
     return NextResponse.json({ invoices: filtered, summary });
   } catch (err) {
@@ -112,23 +114,23 @@ export async function POST(req: Request): Promise<NextResponse> {
         doesStudentMatchFeeTemplate(student, template)
       );
 
-      const existingInvoices = await prisma.studentInvoice.findMany({
-        where: { feeTemplateId: template.id },
-        select: { studentId: true },
-      });
-      const existingStudentIds = new Set(existingInvoices.map((inv) => inv.studentId));
+      const { createdRecords, skippedCount } = await prisma.$transaction(
+        async (tx) => {
+          const existingInvoices = await tx.studentInvoice.findMany({
+            where: { feeTemplateId: template.id },
+            select: { studentId: true },
+          });
+          const existingStudentIds = new Set(existingInvoices.map((inv) => inv.studentId));
 
-      const studentsToInvoice = eligibleStudents.filter(
-        (student) => !existingStudentIds.has(student.id)
-      );
-      const skippedCount = eligibleStudents.length - studentsToInvoice.length;
+          const studentsToInvoice = eligibleStudents.filter(
+            (student) => !existingStudentIds.has(student.id)
+          );
+          const skipped = eligibleStudents.length - studentsToInvoice.length;
 
-      const createdRecords = await prisma.$transaction(async (tx) => {
-        const created = [];
-        for (const student of studentsToInvoice) {
-          const invoiceNumber = await generateUniqueInvoiceNumber(
+          const invoiceNumbers = await allocateInvoiceNumbers(
             tx,
-            template.term.academicYear
+            template.term.academicYear,
+            studentsToInvoice.length
           );
           const initialStatus = computeInvoiceStatus(
             template.amountCents,
@@ -136,25 +138,31 @@ export async function POST(req: Request): Promise<NextResponse> {
             template.dueDate,
             now
           );
-          const inv = await tx.studentInvoice.create({
-            data: {
-              invoiceNumber,
-              studentId: student.id,
-              termId: template.termId,
-              feeTemplateId: template.id,
-              title: template.title,
-              feeCategory: template.feeCategory,
-              currency: template.currency,
-              amountCents: template.amountCents,
-              dueDate: template.dueDate,
-              status: initialStatus,
-            },
-            include: STUDENT_INVOICE_INCLUDE,
-          });
-          created.push(inv);
-        }
-        return created;
-      });
+
+          const created = [];
+          for (let i = 0; i < studentsToInvoice.length; i += 1) {
+            const student = studentsToInvoice[i];
+            const inv = await tx.studentInvoice.create({
+              data: {
+                invoiceNumber: invoiceNumbers[i],
+                studentId: student.id,
+                termId: template.termId,
+                feeTemplateId: template.id,
+                title: template.title,
+                feeCategory: template.feeCategory,
+                currency: template.currency,
+                amountCents: template.amountCents,
+                dueDate: template.dueDate,
+                status: initialStatus,
+              },
+              include: STUDENT_INVOICE_INCLUDE,
+            });
+            created.push(inv);
+          }
+          return { createdRecords: created, skippedCount: skipped };
+        },
+        { timeout: 30000 }
+      );
 
       await writeAuditLog({
         actorId: admin.id,

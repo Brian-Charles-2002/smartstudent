@@ -513,7 +513,11 @@ export default function AdminFeesPage() {
       ) : null}
 
       {/* Strictly Separated USD & ZWG Summary Cards */}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div
+        className={`grid gap-4 ${
+          filterCurrency === 'ALL' ? 'md:grid-cols-2' : 'md:grid-cols-1'
+        }`}
+      >
         {[
           {
             title: 'USD Fee Ledger',
@@ -529,7 +533,9 @@ export default function AdminFeesPage() {
             summary: zwgSummary,
             currency: 'ZWG' as Currency,
           },
-        ].map(({ title, badge, badgeClass, summary, currency }) => (
+        ]
+          .filter(({ currency }) => filterCurrency === 'ALL' || filterCurrency === currency)
+          .map(({ title, badge, badgeClass, summary, currency }) => (
           <section
             key={currency}
             className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"

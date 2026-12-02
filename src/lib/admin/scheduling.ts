@@ -116,8 +116,12 @@ export async function assertNoScheduleConflictForSlot(
     excludeSlotId?: string;
   }
 ): Promise<void> {
-  if (!Number.isInteger(input.dayOfWeek) || input.dayOfWeek < 1 || input.dayOfWeek > 7) {
-    throw new DomainError(400, 'VALIDATION_ERROR', 'dayOfWeek must be an integer between 1 and 7');
+  if (!Number.isInteger(input.dayOfWeek) || input.dayOfWeek < 1 || input.dayOfWeek > 6) {
+    throw new DomainError(
+      400,
+      'VALIDATION_ERROR',
+      'dayOfWeek must be an integer between 1 and 6 (Mon–Sat)'
+    );
   }
 
   const { startTime, endTime } = normalizeTimeSlot(input.startTime, input.endTime);
@@ -243,6 +247,7 @@ export async function assertStudentCanEnrollInCourse(
       where: { id: studentId },
       select: {
         id: true,
+        isActive: true,
         studentProfile: { select: { academicStatus: true } },
       },
     }),
@@ -273,6 +278,14 @@ export async function assertStudentCanEnrollInCourse(
   }
   if (!course) {
     throw new DomainError(404, 'NOT_FOUND', 'Course not found');
+  }
+
+  if (!student.isActive) {
+    throw new DomainError(
+      409,
+      'STUDENT_NOT_ACTIVE',
+      'Student account is inactive; only active students can enroll'
+    );
   }
 
   if (student.studentProfile && student.studentProfile.academicStatus !== 'ACTIVE') {
@@ -382,7 +395,9 @@ export async function assertReliefTeacherHasNoConflict(
   substituteTeacherId: string,
   requesterId: string,
   termId: string,
-  courseId: string | null
+  courseId: string | null,
+  leaveStartDate?: string | null,
+  leaveEndDate?: string | null
 ): Promise<void> {
   const slotsToCover = await db.scheduleSlot.findMany({
     where:
@@ -422,5 +437,48 @@ export async function assertReliefTeacherHasNoConflict(
       'SCHEDULE_CONFLICT',
       `Relief teacher already teaches ${overlap.right.course.code} (${overlap.right.startTime}–${overlap.right.endTime})`
     );
+  }
+
+  if (leaveStartDate && leaveEndDate) {
+    const concurrentLeaves = await db.approvalRequest.findMany({
+      where: {
+        type: 'TEACHER_LEAVE',
+        status: 'APPROVED',
+        substituteTeacherId,
+        leaveStartDate: { lte: leaveEndDate },
+        leaveEndDate: { gte: leaveStartDate },
+      },
+      select: {
+        requesterId: true,
+        courseId: true,
+      },
+    });
+
+    if (concurrentLeaves.length > 0) {
+      const concurrentSlots = await db.scheduleSlot.findMany({
+        where: {
+          OR: concurrentLeaves.map((leave) =>
+            leave.courseId !== null
+              ? { courseId: leave.courseId, course: { termId } }
+              : { course: { termId, teacherId: leave.requesterId } }
+          ),
+        },
+        select: {
+          dayOfWeek: true,
+          startTime: true,
+          endTime: true,
+          course: { select: { code: true } },
+        },
+      });
+
+      const reliefOverlap = findFirstOverlap(slotsToCover, concurrentSlots);
+      if (reliefOverlap) {
+        throw new DomainError(
+          409,
+          'SCHEDULE_CONFLICT',
+          `Relief teacher is already covering ${reliefOverlap.right.course.code} (${reliefOverlap.right.startTime}–${reliefOverlap.right.endTime}) on overlapping leave dates`
+        );
+      }
+    }
   }
 }

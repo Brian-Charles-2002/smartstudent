@@ -535,6 +535,20 @@ describe('Dual-Currency Fees & Levies API + Overview Financial KPIs', () => {
     expect(found.paidCents).toBe(0);
     expect(found.remainingCents).toBe(8000);
 
+    // Filtering by status=OVERDUE must not zero out summary.usd.collectedCents for the student's/term's paid USD invoices
+    const overdueOnlyTermRes = await invoicesGET(
+      new Request(
+        `http://localhost/api/admin/fees/invoices?termId=${activeTerm.id}&status=OVERDUE`,
+        { headers: { cookie: adminCookie } }
+      )
+    );
+    expect(overdueOnlyTermRes.status).toBe(200);
+    const overdueOnlyTermBody = await overdueOnlyTermRes.json();
+    expect(overdueOnlyTermBody.invoices.every((i: { status: string }) => i.status === 'OVERDUE')).toBe(
+      true
+    );
+    expect(overdueOnlyTermBody.summary.usd.collectedCents).toBeGreaterThan(0);
+
     const createdAudit = await prisma.auditLog.findFirst({
       where: { action: 'INVOICE_CREATED', entityId: adhocInv.id },
     });

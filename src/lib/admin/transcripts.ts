@@ -519,7 +519,7 @@ async function buildTermReportCardInternal(
     student.studentProfile?.gradeLevel
   );
   const displayGradeLevel =
-    student.studentProfile?.gradeLevel ?? activeSchoolClass?.level ?? zimsecLevel;
+    activeSchoolClass?.level ?? student.studentProfile?.gradeLevel ?? zimsecLevel;
 
   const allAssignmentIds = enrollments.flatMap((e) =>
     e.course.assignments.map((a) => a.id)

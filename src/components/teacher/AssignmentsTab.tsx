@@ -753,7 +753,7 @@ export function AssignmentsTab({
                             )}
                           </div>
 
-                          {/* Score + Instructor AI Notes */}
+                          {/* Score + Teacher AI Notes */}
                           <div className="grid gap-3 sm:grid-cols-3">
                             <div>
                               <label className="block text-xs font-semibold text-slate-700">
@@ -774,7 +774,7 @@ export function AssignmentsTab({
 
                             <div className="sm:col-span-2">
                               <label className="block text-xs font-semibold text-slate-700">
-                                Instructor Notes for AI (optional)
+                                Teacher Notes for AI (optional)
                               </label>
                               <input
                                 type="text"

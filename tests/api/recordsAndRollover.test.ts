@@ -925,6 +925,14 @@ describe('ZIMSEC Termly Report Cards, CSV Exports & Smart Term Rollover API', ()
         expect(s13After.gradeLevel).toBe('GRADUATED');
         expect(s13After.academicStatus).toBe('GRADUATED');
 
+        // Historical term3 report cards must preserve the class level of term3 (not post-promotion profile level)
+        const [s1HistoricalCard, s13HistoricalCard] = await Promise.all([
+          buildTermReportCard(s1.id, term3.id),
+          buildTermReportCard(s13.id, term3.id),
+        ]);
+        expect(s1HistoricalCard.student.gradeLevel).toBe('GRADE_6');
+        expect(s13HistoricalCard.student.gradeLevel).toBe('FORM_6');
+
         // Empty placements & slots in new year-end term
         const [placementsCount, slotsCount] = await Promise.all([
           prisma.classPlacement.count({ where: { termId: body.targetTerm.id } }),

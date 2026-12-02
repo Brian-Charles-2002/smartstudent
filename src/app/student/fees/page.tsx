@@ -237,9 +237,17 @@ export default function StudentFeesPage() {
 
       {/* Strictly Separated USD & ZWG Summary Cards */}
       {usdSummary && zwgSummary ? (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <CurrencySummaryCard summary={usdSummary} accent="USD" />
-          <CurrencySummaryCard summary={zwgSummary} accent="ZWG" />
+        <div
+          className={`grid gap-5 ${
+            filterCurrency === 'ALL' ? 'lg:grid-cols-2' : 'lg:grid-cols-1'
+          }`}
+        >
+          {filterCurrency !== 'ZWG' ? (
+            <CurrencySummaryCard summary={usdSummary} accent="USD" />
+          ) : null}
+          {filterCurrency !== 'USD' ? (
+            <CurrencySummaryCard summary={zwgSummary} accent="ZWG" />
+          ) : null}
         </div>
       ) : null}
 

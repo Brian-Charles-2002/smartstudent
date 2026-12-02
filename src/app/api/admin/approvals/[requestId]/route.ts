@@ -37,6 +37,8 @@ export async function PATCH(
           courseId: true,
           subjectAction: true,
           targetClassId: true,
+          leaveStartDate: true,
+          leaveEndDate: true,
           substituteTeacherId: true,
           requester: {
             select: {
@@ -233,6 +235,17 @@ export async function PATCH(
             });
           }
         } else if (approvalRequest.type === 'SUBJECT_CHANGE') {
+          if (
+            !approvalRequest.requester.isActive ||
+            (approvalRequest.requester.studentProfile &&
+              approvalRequest.requester.studentProfile.academicStatus !== 'ACTIVE')
+          ) {
+            throw new DomainError(
+              409,
+              'STUDENT_NOT_ACTIVE',
+              'Only active students can complete a subject change'
+            );
+          }
           if (!approvalRequest.course || !approvalRequest.subjectAction) {
             throw new DomainError(
               400,
@@ -313,6 +326,14 @@ export async function PATCH(
             });
           }
         } else if (approvalRequest.type === 'TEACHER_LEAVE') {
+          if (approvalRequest.course && !approvalRequest.course.term.isActive) {
+            throw new DomainError(
+              409,
+              'TERM_INACTIVE',
+              'Cannot approve leave coverage for a subject in an inactive term'
+            );
+          }
+
           finalSubstituteTeacherId =
             parsed.substituteTeacherId !== undefined
               ? parsed.substituteTeacherId
@@ -372,7 +393,9 @@ export async function PATCH(
               finalSubstituteTeacherId,
               approvalRequest.requesterId,
               termId,
-              approvalRequest.courseId
+              approvalRequest.courseId,
+              approvalRequest.leaveStartDate,
+              approvalRequest.leaveEndDate
             );
           }
         }

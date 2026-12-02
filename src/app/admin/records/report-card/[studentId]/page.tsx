@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import {
@@ -39,6 +39,7 @@ function ReportCardContent() {
 
   const [terms, setTerms] = useState<TermOption[]>([]);
   const [selectedTermId, setSelectedTermId] = useState(initialTermId);
+  const skipTermSyncRef = useRef(false);
   const [reportCard, setReportCard] = useState<TermReportCard | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -83,6 +84,7 @@ function ReportCardContent() {
       setReportCard(reportJson.reportCard);
       setHeadRemarkInput(reportJson.reportCard.remarks.headRemark ?? '');
       if (!selectedTermId) {
+        skipTermSyncRef.current = true;
         setSelectedTermId(reportJson.reportCard.term.id);
       }
     } catch {
@@ -93,6 +95,10 @@ function ReportCardContent() {
   }, [studentId, selectedTermId]);
 
   useEffect(() => {
+    if (skipTermSyncRef.current) {
+      skipTermSyncRef.current = false;
+      return;
+    }
     void loadData();
   }, [loadData]);
 
@@ -115,7 +121,11 @@ function ReportCardContent() {
         }
       );
       const json = (await response.json().catch(() => ({}))) as {
-        remark?: { headRemark: string | null; updatedAt: string };
+        remark?: {
+          headRemark: string | null;
+          updatedAt: string;
+          updatedBy?: { name: string } | null;
+        };
         error?: string;
       };
       if (!response.ok) {
@@ -134,6 +144,7 @@ function ReportCardContent() {
                 ...prev.remarks,
                 headRemark: json.remark?.headRemark ?? null,
                 updatedAt: json.remark?.updatedAt ?? prev.remarks.updatedAt,
+                updatedByName: json.remark?.updatedBy?.name ?? prev.remarks.updatedByName,
               },
             }
           : prev
@@ -431,68 +442,71 @@ function ReportCardContent() {
         </section>
 
         {/* Remarks Section */}
-        <section className="mt-6 grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 p-4">
-            <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase">
-              Class Teacher&apos;s Remark
-            </h3>
-            <p className="mt-2 min-h-[3rem] text-sm leading-relaxed text-slate-800">
-              {remarks.classTeacherRemark ?? 'No class teacher remark recorded yet.'}
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 p-4">
-            <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase">
-              Head&apos;s / Principal&apos;s Remark
-            </h3>
-            <p className="mt-2 min-h-[3rem] text-sm leading-relaxed text-slate-800">
-              {remarks.headRemark ?? "No Head's remark recorded yet."}
-            </p>
-            {remarks.updatedAt ? (
-              <p className="mt-2 text-[11px] text-slate-500">
-                Updated {formatDateTime(remarks.updatedAt)}
-                {remarks.updatedByName ? ` by ${remarks.updatedByName}` : ''}
+        <section className="mt-6 space-y-2">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 p-4">
+              <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase">
+                Class Teacher&apos;s Remark
+              </h3>
+              <p className="mt-2 min-h-[3rem] text-sm leading-relaxed text-slate-800">
+                {remarks.classTeacherRemark ?? 'No class teacher remark recorded yet.'}
               </p>
-            ) : null}
+            </div>
 
-            {/* Screen-only Head's Remark Editor */}
-            <form onSubmit={handleSaveHeadRemark} className="mt-3 space-y-2 border-t border-slate-100 pt-3 print:hidden">
-              {remarkStatus ? (
-                <div
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs ${
-                    remarkStatus.type === 'error'
-                      ? 'bg-rose-50 text-rose-800'
-                      : 'bg-emerald-50 text-emerald-800'
-                  }`}
-                >
-                  {remarkStatus.type === 'success' ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <AlertCircle className="h-3.5 w-3.5" />
-                  )}
-                  <span>{remarkStatus.message}</span>
+            <div className="rounded-xl border border-slate-200 p-4">
+              <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase">
+                Head&apos;s / Principal&apos;s Remark
+              </h3>
+              <p className="mt-2 min-h-[3rem] text-sm leading-relaxed text-slate-800">
+                {remarks.headRemark ?? "No Head's remark recorded yet."}
+              </p>
+
+              {/* Screen-only Head's Remark Editor */}
+              <form onSubmit={handleSaveHeadRemark} className="mt-3 space-y-2 border-t border-slate-100 pt-3 print:hidden">
+                {remarkStatus ? (
+                  <div
+                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs ${
+                      remarkStatus.type === 'error'
+                        ? 'bg-rose-50 text-rose-800'
+                        : 'bg-emerald-50 text-emerald-800'
+                    }`}
+                  >
+                    {remarkStatus.type === 'success' ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5" />
+                    )}
+                    <span>{remarkStatus.message}</span>
+                  </div>
+                ) : null}
+                <textarea
+                  rows={2}
+                  value={headRemarkInput}
+                  onChange={(e) => setHeadRemarkInput(e.target.value)}
+                  placeholder="Enter official Head's termly remark (leave blank to clear)..."
+                  aria-label="Head's remark"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingRemark}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingRemark ? 'Saving...' : "Save Head's Remark"}
+                  </button>
                 </div>
-              ) : null}
-              <textarea
-                rows={2}
-                value={headRemarkInput}
-                onChange={(e) => setHeadRemarkInput(e.target.value)}
-                placeholder="Enter official Head's termly remark (leave blank to clear)..."
-                aria-label="Head's remark"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
-              />
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={savingRemark}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingRemark ? 'Saving...' : "Save Head's Remark"}
-                </button>
-              </div>
-            </form>
+              </form>
+            </div>
           </div>
+
+          {remarks.updatedAt ? (
+            <p className="text-[11px] text-slate-500">
+              Remarks updated {formatDateTime(remarks.updatedAt)}
+              {remarks.updatedByName ? ` by ${remarks.updatedByName}` : ''}
+            </p>
+          ) : null}
         </section>
 
         {/* Print Signature Strip */}

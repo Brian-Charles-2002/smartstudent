@@ -30,19 +30,20 @@ export async function GET(req: Request): Promise<NextResponse> {
       where: {
         studentId: student.id,
         ...(termId ? { termId } : {}),
-        ...(currency ? { currency } : {}),
       },
       include: STUDENT_INVOICE_INCLUDE,
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
     });
 
     const formatted = records.map((inv) => formatStudentInvoice(inv, now));
-    const filtered = statusFilter
-      ? formatted.filter((inv) => inv.status === statusFilter)
-      : formatted;
 
-    // Strict USD & ZWG separation across the returned student's invoices
-    const summary = summarizeInvoicesByCurrency(filtered, now);
+    // Strict USD & ZWG separation across the student's ledger before status/currency filtering
+    const summary = summarizeInvoicesByCurrency(formatted, now);
+    const filtered = formatted.filter(
+      (inv) =>
+        (!currency || inv.currency === currency) &&
+        (!statusFilter || inv.status === statusFilter)
+    );
 
     return NextResponse.json({
       invoices: filtered,
