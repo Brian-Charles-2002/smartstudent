@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/admin/helpers';
+import { assertStudentCanEnrollInCourse } from '@/lib/admin/scheduling';
 import { writeAuditLog } from '@/lib/audit';
 import { DomainError, handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
@@ -40,24 +41,28 @@ export async function POST(req: Request): Promise<NextResponse> {
       throw new DomainError(400, 'INACTIVE_STUDENT', 'Enrolled student account must be active');
     }
 
-    const enrollment = await prisma.enrollment.upsert({
-      where: {
-        courseId_studentId: { courseId, studentId },
-      },
-      update: {
-        status: 'ACTIVE',
-        droppedAt: null,
-      },
-      create: {
-        courseId,
-        studentId,
-        status: 'ACTIVE',
-        droppedAt: null,
-      },
-      include: {
-        course: { select: { id: true, code: true, title: true } },
-        student: { select: { id: true, name: true, email: true } },
-      },
+    const enrollment = await prisma.$transaction(async (tx) => {
+      await assertStudentCanEnrollInCourse(tx, studentId, courseId);
+
+      return tx.enrollment.upsert({
+        where: {
+          courseId_studentId: { courseId, studentId },
+        },
+        update: {
+          status: 'ACTIVE',
+          droppedAt: null,
+        },
+        create: {
+          courseId,
+          studentId,
+          status: 'ACTIVE',
+          droppedAt: null,
+        },
+        include: {
+          course: { select: { id: true, code: true, title: true } },
+          student: { select: { id: true, name: true, email: true } },
+        },
+      });
     });
 
     await writeAuditLog({

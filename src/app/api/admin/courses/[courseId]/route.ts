@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody, validateActiveTeacher } from '@/lib/admin/helpers';
+import { assertTeacherReassignmentHasNoConflict } from '@/lib/admin/scheduling';
 import { writeAuditLog } from '@/lib/audit';
 import { DomainError, handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
@@ -55,6 +56,7 @@ export async function PATCH(
 
     if (parsed.teacherId !== undefined && parsed.teacherId !== existing.teacherId) {
       await validateActiveTeacher(parsed.teacherId);
+      await assertTeacherReassignmentHasNoConflict(prisma, courseId, parsed.teacherId);
     }
 
     const course = await prisma.course.update({
