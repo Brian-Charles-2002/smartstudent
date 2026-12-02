@@ -26,10 +26,13 @@ export interface TeacherCourseListItem extends CourseMetricRollup {
   id: string;
   code: string;
   title: string;
+  subjectName?: string;
   department: string;
   description: string;
   termId: string;
   teacherId: string;
+  schoolClassId?: string | null;
+  isReliefCoverage?: boolean;
   createdAt: string;
   term: TermSummary;
 }
