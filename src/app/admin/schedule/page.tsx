@@ -740,7 +740,6 @@ export default function AdminSchedulePage() {
                         {d.label}
                       </option>
                     ))}
-                    <option value="7">Sunday</option>
                   </select>
                 </div>
               </div>

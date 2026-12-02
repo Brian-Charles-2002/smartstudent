@@ -273,12 +273,11 @@ export default function AdminCoursesPage() {
     try {
       const termQuery =
         selectedTermId !== 'ALL' ? `termId=${encodeURIComponent(selectedTermId)}` : '';
-      const classesQs = termQuery ? `?${termQuery}` : '';
       const coursesQs = termQuery ? `?${termQuery}` : '';
 
       const [termsRes, classesRes, coursesRes, teachersRes, studentsRes] = await Promise.all([
         fetch('/api/admin/terms', { cache: 'no-store' }),
-        fetch(`/api/admin/classes${classesQs}`, { cache: 'no-store' }),
+        fetch('/api/admin/classes', { cache: 'no-store' }),
         fetch(`/api/admin/courses${coursesQs}`, { cache: 'no-store' }),
         fetch('/api/admin/users?role=TEACHER&isActive=true', { cache: 'no-store' }),
         fetch('/api/admin/users?role=STUDENT&isActive=true', { cache: 'no-store' }),
@@ -344,8 +343,10 @@ export default function AdminCoursesPage() {
 
   const rosterCourse = courses.find((c) => c.id === rosterCourseId) ?? null;
 
-  const visibleClasses = classes.filter((c) =>
-    divisionFilter === 'ALL' ? true : c.division === divisionFilter
+  const visibleClasses = classes.filter(
+    (c) =>
+      (selectedTermId === 'ALL' || c.termId === selectedTermId) &&
+      (divisionFilter === 'ALL' || c.division === divisionFilter)
   );
 
   const visibleCourses = courses.filter((c) =>
@@ -1124,11 +1125,13 @@ export default function AdminCoursesPage() {
             className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
           >
             <option value="ALL">All Classes / Streams</option>
-            {classes.map((sc) => (
-              <option key={sc.id} value={sc.id}>
-                {sc.name} ({sc.term.name})
-              </option>
-            ))}
+            {classes
+              .filter((sc) => selectedTermId === 'ALL' || sc.termId === selectedTermId)
+              .map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {sc.name} ({sc.term.name})
+                </option>
+              ))}
           </select>
         </div>
 
