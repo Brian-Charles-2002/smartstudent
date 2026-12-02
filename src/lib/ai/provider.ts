@@ -20,6 +20,7 @@ export interface ChatResponseParams {
   systemPrompt: string;
   history: ChatHistoryTurn[];
   userMessage: string;
+  fastMode?: boolean;
 }
 
 export interface AIProvider {
@@ -27,6 +28,7 @@ export interface AIProvider {
   readonly modelName: string;
   generateStructuredJSON<T>(params: StructuredJSONParams<T>): Promise<T>;
   generateChatResponse(params: ChatResponseParams): Promise<string>;
+  generateChatStream?(params: ChatResponseParams): AsyncIterable<string>;
 }
 
 export interface AIProviderEnv {
@@ -100,6 +102,39 @@ function wrapProviderCallError(err: unknown, providerLabel: string): AIProviderE
   return new AIProviderError(`${providerLabel} request failed: ${detail}`);
 }
 
+function buildGeminiThinkingConfig(modelName: string, fastMode?: boolean) {
+  if (!fastMode) {
+    return undefined;
+  }
+  const normalized = modelName.toLowerCase();
+  if (normalized.startsWith('gemini-2.5-flash')) {
+    return { thinkingBudget: 0 };
+  }
+  if (normalized.startsWith('gemini-2.5-pro')) {
+    return { thinkingBudget: 128 };
+  }
+  if (normalized.startsWith('gemini-3-flash')) {
+    return { thinkingLevel: 'MINIMAL' as never };
+  }
+  if (normalized.startsWith('gemini-3-pro')) {
+    return { thinkingLevel: 'LOW' as never };
+  }
+  return undefined;
+}
+
+function buildGeminiChatContents(history: ChatHistoryTurn[], userMessage: string) {
+  return [
+    ...history.map((turn) => ({
+      role: turn.role === 'ASSISTANT' ? ('model' as const) : ('user' as const),
+      parts: [{ text: turn.content }],
+    })),
+    {
+      role: 'user' as const,
+      parts: [{ text: userMessage }],
+    },
+  ];
+}
+
 function createGeminiProvider(client: GoogleGenAI, modelName: string): AIProvider {
   return {
     providerName: 'gemini',
@@ -127,24 +162,16 @@ function createGeminiProvider(client: GoogleGenAI, modelName: string): AIProvide
       systemPrompt,
       history,
       userMessage,
+      fastMode,
     }: ChatResponseParams): Promise<string> {
       try {
-        const contents = [
-          ...history.map((turn) => ({
-            role: turn.role === 'ASSISTANT' ? ('model' as const) : ('user' as const),
-            parts: [{ text: turn.content }],
-          })),
-          {
-            role: 'user' as const,
-            parts: [{ text: userMessage }],
-          },
-        ];
-
+        const thinkingConfig = buildGeminiThinkingConfig(modelName, fastMode);
         const response = await client.models.generateContent({
           model: modelName,
-          contents,
+          contents: buildGeminiChatContents(history, userMessage),
           config: {
             systemInstruction: systemPrompt,
+            ...(thinkingConfig ? { thinkingConfig } : {}),
           },
         });
 
@@ -153,6 +180,38 @@ function createGeminiProvider(client: GoogleGenAI, modelName: string): AIProvide
           throw new AIProviderError('Gemini returned an empty chat response.');
         }
         return text;
+      } catch (err) {
+        throw wrapProviderCallError(err, 'Gemini');
+      }
+    },
+    async *generateChatStream({
+      systemPrompt,
+      history,
+      userMessage,
+      fastMode,
+    }: ChatResponseParams): AsyncIterable<string> {
+      try {
+        const thinkingConfig = buildGeminiThinkingConfig(modelName, fastMode);
+        const stream = await client.models.generateContentStream({
+          model: modelName,
+          contents: buildGeminiChatContents(history, userMessage),
+          config: {
+            systemInstruction: systemPrompt,
+            ...(thinkingConfig ? { thinkingConfig } : {}),
+          },
+        });
+
+        let yieldedAny = false;
+        for await (const chunk of stream) {
+          const piece = chunk.text;
+          if (piece && piece.length > 0) {
+            yieldedAny = true;
+            yield piece;
+          }
+        }
+        if (!yieldedAny) {
+          throw new AIProviderError('Gemini returned an empty chat stream.');
+        }
       } catch (err) {
         throw wrapProviderCallError(err, 'Gemini');
       }
@@ -206,6 +265,40 @@ function createOpenAIProvider(client: OpenAI, modelName: string): AIProvider {
           throw new AIProviderError('OpenAI returned an empty chat response.');
         }
         return text;
+      } catch (err) {
+        throw wrapProviderCallError(err, 'OpenAI');
+      }
+    },
+    async *generateChatStream({
+      systemPrompt,
+      history,
+      userMessage,
+    }: ChatResponseParams): AsyncIterable<string> {
+      try {
+        const stream = await client.chat.completions.create({
+          model: modelName,
+          stream: true,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...history.map((turn) => ({
+              role: turn.role === 'ASSISTANT' ? ('assistant' as const) : ('user' as const),
+              content: turn.content,
+            })),
+            { role: 'user', content: userMessage },
+          ],
+        });
+
+        let yieldedAny = false;
+        for await (const chunk of stream) {
+          const delta = chunk.choices[0]?.delta?.content;
+          if (delta && delta.length > 0) {
+            yieldedAny = true;
+            yield delta;
+          }
+        }
+        if (!yieldedAny) {
+          throw new AIProviderError('OpenAI returned an empty chat stream.');
+        }
       } catch (err) {
         throw wrapProviderCallError(err, 'OpenAI');
       }

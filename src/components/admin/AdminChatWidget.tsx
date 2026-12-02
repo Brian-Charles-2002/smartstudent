@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { usePathname } from 'next/navigation';
+import Link from 'next/link';
 import {
   ArrowUp,
   ChevronDown,
@@ -21,6 +22,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AIErrorBanner } from '@/components/AIErrorBanner';
+import {
+  parseChatBlocks,
+  type InlineSpan,
+} from '@/lib/admin/chatFormatting';
 
 interface AdminChatMessageRow {
   id: string;
@@ -114,6 +119,120 @@ function getStarterPrompts(pathname: string): string[] {
   ];
 }
 
+function renderInlineSpans(spans: InlineSpan[]) {
+  return spans.map((span, idx) => {
+    if (span.type === 'bold') {
+      return (
+        <strong key={idx} className="font-semibold text-slate-900">
+          {span.text}
+        </strong>
+      );
+    }
+    if (span.type === 'italic') {
+      return (
+        <em key={idx} className="italic">
+          {span.text}
+        </em>
+      );
+    }
+    if (span.type === 'code') {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[11px] text-slate-900"
+        >
+          {span.text}
+        </code>
+      );
+    }
+    if (span.type === 'admin-link') {
+      return (
+        <Link
+          key={idx}
+          href={span.href}
+          className={`inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-indigo-700 underline decoration-indigo-300 underline-offset-2 transition hover:bg-indigo-100 ${
+            span.bold ? 'font-semibold' : 'font-medium'
+          }`}
+        >
+          {span.text}
+        </Link>
+      );
+    }
+    return <span key={idx}>{span.text}</span>;
+  });
+}
+
+function FormattedAssistantMessage({ content }: { content: string }) {
+  const blocks = useMemo(() => parseChatBlocks(content), [content]);
+
+  if (blocks.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-2 text-xs leading-relaxed text-slate-800">
+      {blocks.map((block, blockIdx) => {
+        if (block.type === 'heading') {
+          return (
+            <h3
+              key={blockIdx}
+              className="pt-1 text-xs font-semibold text-slate-900 first:pt-0"
+            >
+              {renderInlineSpans(block.spans)}
+            </h3>
+          );
+        }
+
+        if (block.type === 'bullet-list') {
+          return (
+            <ul key={blockIdx} className="space-y-1">
+              {block.items.map((item, itemIdx) => (
+                <li
+                  key={itemIdx}
+                  className={`flex items-start gap-2 ${item.depth === 1 ? 'pl-4' : ''}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                      item.depth === 1
+                        ? 'border border-slate-400 bg-transparent'
+                        : 'bg-slate-400'
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1">
+                    {renderInlineSpans(item.spans)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+
+        if (block.type === 'numbered-list') {
+          return (
+            <ol key={blockIdx} className="list-decimal space-y-1 pl-4">
+              {block.items.map((item, itemIdx) => (
+                <li
+                  key={itemIdx}
+                  className={item.depth === 1 ? 'ml-3' : undefined}
+                >
+                  {renderInlineSpans(item.spans)}
+                </li>
+              ))}
+            </ol>
+          );
+        }
+
+        return (
+          <p key={blockIdx} className="whitespace-pre-wrap">
+            {renderInlineSpans(block.spans)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AdminChatWidget() {
   const pathname = usePathname() || '/admin';
   const dialogId = useId();
@@ -134,6 +253,7 @@ export function AdminChatWidget() {
   const [sending, setSending] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [messages, setMessages] = useState<AdminChatMessageRow[]>([]);
+  const [streamingContent, setStreamingContent] = useState('');
   const [draft, setDraft] = useState('');
   const [errorState, setErrorState] = useState<ChatErrorState | null>(null);
 
@@ -174,6 +294,13 @@ export function AdminChatWidget() {
     }
   }, []);
 
+  // Preload history silently in the background so opening the widget is instant
+  useEffect(() => {
+    if (!hasLoadedHistory && !loadingHistory) {
+      void loadHistory();
+    }
+  }, [hasLoadedHistory, loadingHistory, loadHistory]);
+
   const openChat = useCallback(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) {
@@ -204,7 +331,7 @@ export function AdminChatWidget() {
     if (isOpen) {
       scrollToBottom();
     }
-  }, [isOpen, messages.length, sending, scrollToBottom]);
+  }, [isOpen, messages.length, streamingContent, sending, scrollToBottom]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -225,6 +352,7 @@ export function AdminChatWidget() {
     if (!trimmed || sending) return;
 
     setSending(true);
+    setStreamingContent('');
     setErrorState(null);
     const optimisticId = `temp-${Date.now()}`;
     const optimisticUserMsg: AdminChatMessageRow = {
@@ -236,8 +364,15 @@ export function AdminChatWidget() {
     setMessages((prev) => [...prev, optimisticUserMsg]);
     setDraft('');
 
+    const failAndRestore = (err: ChatErrorState) => {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      setStreamingContent('');
+      setDraft(trimmed);
+      setErrorState(err);
+    };
+
     try {
-      const response = await fetch('/api/admin/assistant/chat', {
+      const response = await fetch('/api/admin/assistant/chat?stream=1', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -245,6 +380,95 @@ export function AdminChatWidget() {
           currentPage: pathname,
         }),
       });
+
+      const contentType = response.headers.get('content-type') ?? '';
+
+      if (response.ok && contentType.includes('application/x-ndjson') && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let lineBuffer = '';
+        let completedUserMsg: AdminChatMessageRow | undefined;
+        let completedAssistantMsg: AdminChatMessageRow | undefined;
+        let accumulated = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          lineBuffer += decoder.decode(value, { stream: true });
+
+          let newlineIdx = lineBuffer.indexOf('\n');
+          while (newlineIdx !== -1) {
+            const rawLine = lineBuffer.slice(0, newlineIdx).trim();
+            lineBuffer = lineBuffer.slice(newlineIdx + 1);
+            if (rawLine.length > 0) {
+              const event = JSON.parse(rawLine) as {
+                type: 'delta' | 'done' | 'error';
+                text?: string;
+                userMessage?: AdminChatMessageRow;
+                assistantMessage?: AdminChatMessageRow;
+                code?: string;
+                error?: string;
+              };
+              if (event.type === 'delta' && event.text) {
+                accumulated += event.text;
+                setStreamingContent(accumulated);
+              } else if (event.type === 'done') {
+                completedUserMsg = event.userMessage;
+                completedAssistantMsg = event.assistantMessage;
+              } else if (event.type === 'error') {
+                failAndRestore({
+                  code: event.code ?? null,
+                  message: event.error ?? 'Failed to get AI response.',
+                  retryMessage: trimmed,
+                });
+                return;
+              }
+            }
+            newlineIdx = lineBuffer.indexOf('\n');
+          }
+        }
+
+        const trailing = `${lineBuffer}${decoder.decode()}`.trim();
+        if (trailing.length > 0) {
+          const event = JSON.parse(trailing) as {
+            type: 'delta' | 'done' | 'error';
+            text?: string;
+            userMessage?: AdminChatMessageRow;
+            assistantMessage?: AdminChatMessageRow;
+            code?: string;
+            error?: string;
+          };
+          if (event.type === 'done') {
+            completedUserMsg = event.userMessage;
+            completedAssistantMsg = event.assistantMessage;
+          } else if (event.type === 'error') {
+            failAndRestore({
+              code: event.code ?? null,
+              message: event.error ?? 'Failed to get AI response.',
+              retryMessage: trimmed,
+            });
+            return;
+          }
+        }
+
+        if (!completedUserMsg || !completedAssistantMsg) {
+          failAndRestore({
+            message: 'AI stream ended before completing the response.',
+            retryMessage: trimmed,
+          });
+          return;
+        }
+
+        setStreamingContent('');
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== optimisticId),
+          completedUserMsg,
+          completedAssistantMsg,
+        ]);
+        setHasLoadedHistory(true);
+        return;
+      }
+
       const json = (await response.json().catch(() => ({}))) as {
         userMessage?: AdminChatMessageRow;
         assistantMessage?: AdminChatMessageRow;
@@ -253,9 +477,7 @@ export function AdminChatWidget() {
       };
 
       if (!response.ok || !json.userMessage || !json.assistantMessage) {
-        setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
-        setDraft(trimmed);
-        setErrorState({
+        failAndRestore({
           code: json.code ?? null,
           message: json.error ?? 'Failed to get AI response.',
           retryMessage: trimmed,
@@ -270,9 +492,7 @@ export function AdminChatWidget() {
       ]);
       setHasLoadedHistory(true);
     } catch {
-      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
-      setDraft(trimmed);
-      setErrorState({
+      failAndRestore({
         message: 'Network error while contacting Admin AI.',
         retryMessage: trimmed,
       });
@@ -462,13 +682,14 @@ export function AdminChatWidget() {
             />
           ) : null}
 
-          {loadingHistory && messages.length === 0 ? (
-            <div className="flex items-center justify-center py-12 text-xs text-slate-500">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              Loading conversation...
-            </div>
-          ) : messages.length === 0 ? (
+          {messages.length === 0 ? (
             <div className="space-y-4 py-2">
+              {loadingHistory ? (
+                <p className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  Syncing previous messages...
+                </p>
+              ) : null}
               <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs leading-relaxed text-slate-700">
                 <p className="font-semibold text-slate-900">
                   EduPulse Admin AI Assistant
@@ -508,13 +729,17 @@ export function AdminChatWidget() {
                   className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                       isUser
-                        ? 'bg-neutral-900 text-white'
+                        ? 'whitespace-pre-wrap bg-neutral-900 text-white'
                         : 'border border-slate-200/80 bg-slate-100 text-slate-800'
                     }`}
                   >
-                    {msg.content}
+                    {isUser ? (
+                      msg.content
+                    ) : (
+                      <FormattedAssistantMessage content={msg.content} />
+                    )}
                   </div>
                 </div>
               );
@@ -522,12 +747,20 @@ export function AdminChatWidget() {
           )}
 
           {sending ? (
-            <div className="flex justify-start">
-              <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-slate-100 px-3.5 py-2 text-xs text-slate-600">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                Thinking...
+            streamingContent.length > 0 ? (
+              <div className="flex justify-start">
+                <div className="max-w-[85%] rounded-2xl border border-slate-200/80 bg-slate-100 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800">
+                  <FormattedAssistantMessage content={streamingContent} />
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex justify-start">
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-slate-100 px-3.5 py-2 text-xs text-slate-600">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  Thinking...
+                </div>
+              </div>
+            )
           ) : null}
 
           <div ref={messagesEndRef} />

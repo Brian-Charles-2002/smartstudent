@@ -183,12 +183,14 @@ describe('Admin AI Assistant Chat API', () => {
       systemPrompt: string;
       history: aiProviderModule.ChatHistoryTurn[];
       userMessage: string;
+      fastMode?: boolean;
     };
+    expect(callArgs.fastMode).toBe(true);
     expect(callArgs.systemPrompt).toContain('/admin/fees');
     expect(callArgs.systemPrompt).toContain('Term 3 2026');
     expect(callArgs.systemPrompt).toContain('Grade 6 East');
-    expect(callArgs.systemPrompt).toContain('"currency": "USD"');
-    expect(callArgs.systemPrompt).toContain('"currency": "ZWG"');
+    expect(callArgs.systemPrompt).toMatch(/"currency":\s*"USD"/);
+    expect(callArgs.systemPrompt).toMatch(/"currency":\s*"ZWG"/);
     expect(callArgs.systemPrompt).not.toContain(adminRecord.passwordHash);
     if (sampleSubmission && sampleSubmission.content.trim().length > 10) {
       expect(callArgs.systemPrompt).not.toContain(sampleSubmission.content);
@@ -241,5 +243,59 @@ describe('Admin AI Assistant Chat API', () => {
       },
     });
     expect(clearAudit).not.toBeNull();
+  });
+
+  it('streams NDJSON delta + done events on ?stream=1, persists messages, and writes audit log', async () => {
+    const adminCookie = await authCookie('admin@edupulse.local');
+
+    async function* mockChunks() {
+      yield 'Active term is ';
+      yield 'Term 3 2026.';
+    }
+
+    vi.spyOn(aiProviderModule, 'getAIProvider').mockReturnValue({
+      providerName: 'gemini',
+      modelName: 'gemini-2.5-flash',
+      generateStructuredJSON: vi.fn(),
+      generateChatResponse: vi.fn(),
+      generateChatStream: vi.fn().mockImplementation(() => mockChunks()),
+    });
+
+    const streamRes = await adminChatPOST(
+      new Request('http://localhost/api/admin/assistant/chat?stream=1', {
+        method: 'POST',
+        headers: { cookie: adminCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          message: 'Which term is active?',
+          currentPage: '/admin',
+        }),
+      })
+    );
+
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get('content-type')).toContain('application/x-ndjson');
+
+    const rawText = await streamRes.text();
+    const events = rawText
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as {
+        type: string;
+        text?: string;
+        assistantMessage?: { id: string; content: string };
+      });
+
+    expect(events.map((e) => e.type)).toEqual(['delta', 'delta', 'done']);
+    expect(events[0].text).toBe('Active term is ');
+    expect(events[1].text).toBe('Term 3 2026.');
+    expect(events[2].assistantMessage?.content).toBe('Active term is Term 3 2026.');
+
+    const savedAudit = await prisma.auditLog.findFirst({
+      where: {
+        action: 'AI_ADMIN_CHAT',
+        entityId: events[2].assistantMessage!.id,
+      },
+    });
+    expect(savedAudit).not.toBeNull();
   });
 });

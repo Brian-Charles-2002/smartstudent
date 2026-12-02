@@ -174,6 +174,76 @@ describe('AIProvider layer', () => {
     });
   });
 
+  it('applies fastMode thinkingConfig (thinkingBudget: 0) on gemini-2.5-flash and streams chunks for Gemini & OpenAI', async () => {
+    async function* geminiChunkIterable() {
+      yield { text: 'Hello ' };
+      yield { text: 'Admin!' };
+    }
+    const fakeGemini = {
+      models: {
+        generateContent: vi.fn().mockResolvedValue({ text: 'Fast reply' }),
+        generateContentStream: vi.fn().mockResolvedValue(geminiChunkIterable()),
+      },
+    };
+    const geminiProvider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
+      { gemini: fakeGemini as never }
+    );
+
+    const fastReply = await geminiProvider.generateChatResponse({
+      systemPrompt: 'Admin',
+      history: [],
+      userMessage: 'Status?',
+      fastMode: true,
+    });
+    expect(fastReply).toBe('Fast reply');
+    expect(fakeGemini.models.generateContent).toHaveBeenCalledWith({
+      model: 'gemini-2.5-flash',
+      contents: [{ role: 'user', parts: [{ text: 'Status?' }] }],
+      config: {
+        systemInstruction: 'Admin',
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    });
+
+    const geminiChunks: string[] = [];
+    for await (const chunk of geminiProvider.generateChatStream!({
+      systemPrompt: 'Admin',
+      history: [],
+      userMessage: 'Stream?',
+      fastMode: true,
+    })) {
+      geminiChunks.push(chunk);
+    }
+    expect(geminiChunks).toEqual(['Hello ', 'Admin!']);
+
+    async function* openaiChunkIterable() {
+      yield { choices: [{ delta: { content: 'USD ' } }] };
+      yield { choices: [{ delta: { content: 'ok' } }] };
+    }
+    const fakeOpenAI = {
+      chat: {
+        completions: {
+          create: vi.fn().mockResolvedValue(openaiChunkIterable()),
+        },
+      },
+    };
+    const openaiProvider = createAIProvider(
+      { AI_PROVIDER: 'openai', OPENAI_API_KEY: 'test-key' },
+      { openai: fakeOpenAI as never }
+    );
+    const openaiChunks: string[] = [];
+    for await (const chunk of openaiProvider.generateChatStream!({
+      systemPrompt: 'Admin',
+      history: [],
+      userMessage: 'Stream?',
+      fastMode: true,
+    })) {
+      openaiChunks.push(chunk);
+    }
+    expect(openaiChunks).toEqual(['USD ', 'ok']);
+  });
+
   it('wraps upstream SDK errors in AIProviderError (502)', async () => {
     const fakeGemini = {
       models: {
