@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
+import { AdminChatWidget } from '@/components/admin/AdminChatWidget';
 import { requireSession, type AuthUser, type Role } from '@/lib/auth/guards';
 import { ADMIN_NAV_ITEMS } from './nav';
 
@@ -35,6 +36,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       navItems={ADMIN_NAV_ITEMS}
     >
       {children}
+      <AdminChatWidget />
     </AppShell>
   );
 }

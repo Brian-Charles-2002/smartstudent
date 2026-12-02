@@ -26,6 +26,7 @@ model User {
   recordedAttendance        AttendanceRecord[]  @relation("AttendanceRecorder")
   aiInsightsCreated         AIInsight[]         @relation("InsightCreator")
   studyCoachMessages        StudyCoachMessage[]
+  adminChatMessages         AdminChatMessage[]
   auditLogs                 AuditLog[]          @relation("AuditActor")
   homeroomClasses           SchoolClass[]       @relation("ClassTeacher")
   classPlacements           ClassPlacement[]    @relation("StudentPlacements")
@@ -391,6 +392,18 @@ model StudyCoachMessage {
   student User @relation(fields: [studentId], references: [id])
 
   @@index([studentId, createdAt])
+}
+
+model AdminChatMessage {
+  id        String   @id @default(cuid())
+  adminId   String
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id])
+
+  @@index([adminId, createdAt])
 }
 
 model AuditLog {
