@@ -17,46 +17,132 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  coursesTaught      Course[]            @relation("TeacherCourses")
-  enrollments        Enrollment[]        @relation("StudentEnrollments")
-  assignmentsCreated Assignment[]        @relation("AssignmentCreator")
-  submissions        Submission[]        @relation("StudentSubmissions")
-  gradedSubmissions  Submission[]        @relation("SubmissionGrader")
-  attendanceRecords  AttendanceRecord[]  @relation("StudentAttendance")
-  recordedAttendance AttendanceRecord[]  @relation("AttendanceRecorder")
-  aiInsightsCreated  AIInsight[]         @relation("InsightCreator")
-  studyCoachMessages StudyCoachMessage[]
-  auditLogs          AuditLog[]          @relation("AuditActor")
+  coursesTaught             Course[]            @relation("TeacherCourses")
+  enrollments               Enrollment[]        @relation("StudentEnrollments")
+  assignmentsCreated        Assignment[]        @relation("AssignmentCreator")
+  submissions               Submission[]        @relation("StudentSubmissions")
+  gradedSubmissions         Submission[]        @relation("SubmissionGrader")
+  attendanceRecords         AttendanceRecord[]  @relation("StudentAttendance")
+  recordedAttendance        AttendanceRecord[]  @relation("AttendanceRecorder")
+  aiInsightsCreated         AIInsight[]         @relation("InsightCreator")
+  studyCoachMessages        StudyCoachMessage[]
+  auditLogs                 AuditLog[]          @relation("AuditActor")
+  homeroomClasses           SchoolClass[]       @relation("ClassTeacher")
+  classPlacements           ClassPlacement[]    @relation("StudentPlacements")
+  studentProfile            StudentProfile?
+  announcementsPublished    Announcement[]      @relation("AnnouncementPublisher")
+  approvalRequestsSubmitted ApprovalRequest[]   @relation("ApprovalRequester")
+  approvalRequestsReviewed  ApprovalRequest[]   @relation("ApprovalReviewer")
+  reliefRequests            ApprovalRequest[]   @relation("SubstituteTeacher")
+  invoices                  StudentInvoice[]    @relation("StudentInvoices")
+  paymentsRecorded          InvoicePayment[]    @relation("PaymentRecorder")
+  remarksAboutStudent       TermReportRemark[]  @relation("StudentRemarks")
+  remarksAuthored           TermReportRemark[]  @relation("RemarkAuthor")
 }
 
 model Term {
-  id        String   @id @default(cuid())
-  name      String
-  startDate DateTime
-  endDate   DateTime
-  isActive  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  name         String
+  academicYear Int      @default(2026)
+  termNumber   Int      @default(1)
+  startDate    DateTime
+  endDate      DateTime
+  isActive     Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
-  courses Course[]
+  courses           Course[]
+  schoolClasses     SchoolClass[]
+  classPlacements   ClassPlacement[]
+  feeTemplates      FeeTemplate[]
+  studentInvoices   StudentInvoice[]
+  termReportRemarks TermReportRemark[]
+
+  @@unique([academicYear, termNumber])
+}
+
+model SchoolClass {
+  id             String   @id @default(cuid())
+  name           String
+  level          String
+  division       String
+  stream         String
+  termId         String
+  classTeacherId String
+  capacity       Int      @default(35)
+  createdAt      DateTime @default(now())
+
+  term             Term              @relation(fields: [termId], references: [id])
+  classTeacher     User              @relation("ClassTeacher", fields: [classTeacherId], references: [id])
+  subjects         Course[]
+  placements       ClassPlacement[]
+  announcements    Announcement[]
+  transferRequests ApprovalRequest[]
+
+  @@unique([termId, name])
+  @@index([termId, division])
+}
+
+model ClassPlacement {
+  id            String   @id @default(cuid())
+  schoolClassId String
+  studentId     String
+  termId        String
+  status        String   @default("ACTIVE")
+  placedAt      DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  schoolClass SchoolClass @relation(fields: [schoolClassId], references: [id])
+  student     User        @relation("StudentPlacements", fields: [studentId], references: [id])
+  term        Term        @relation(fields: [termId], references: [id])
+
+  @@unique([studentId, termId])
+  @@index([schoolClassId, status])
+}
+
+model StudentProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  studentNumber    String   @unique
+  gradeLevel       String
+  scholarType      String   @default("DAY")
+  boardingHouse    String?
+  guardianName     String?
+  guardianEmail    String?
+  guardianPhone    String?
+  emergencyContact String?
+  academicStatus   String   @default("ACTIVE")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([gradeLevel, academicStatus])
 }
 
 model Course {
-  id          String   @id @default(cuid())
-  code        String
-  title       String
-  department  String
-  description String
-  termId      String
-  teacherId   String
-  createdAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  code          String
+  title         String
+  department    String
+  description   String
+  termId        String
+  teacherId     String
+  schoolClassId String?
+  subjectName   String   @default("")
+  isCompulsory  Boolean  @default(true)
+  createdAt     DateTime @default(now())
 
   term              Term               @relation(fields: [termId], references: [id])
   teacher           User               @relation("TeacherCourses", fields: [teacherId], references: [id])
+  schoolClass       SchoolClass?       @relation(fields: [schoolClassId], references: [id])
   enrollments       Enrollment[]
   assignments       Assignment[]
   attendanceRecords AttendanceRecord[]
+  scheduleSlots     ScheduleSlot[]
+  approvalRequests  ApprovalRequest[]
 
   @@unique([termId, code])
+  @@index([schoolClassId])
 }
 
 model Enrollment {
@@ -124,6 +210,159 @@ model AttendanceRecord {
   recordedBy User   @relation("AttendanceRecorder", fields: [recordedById], references: [id])
 
   @@unique([courseId, studentId, date])
+}
+
+model Room {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  building  String
+  capacity  Int
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  scheduleSlots ScheduleSlot[]
+}
+
+model ScheduleSlot {
+  id        String   @id @default(cuid())
+  courseId  String
+  roomId    String
+  dayOfWeek Int
+  startTime String
+  endTime   String
+  createdAt DateTime @default(now())
+
+  course Course @relation(fields: [courseId], references: [id])
+  room   Room   @relation(fields: [roomId], references: [id])
+
+  @@index([courseId, dayOfWeek])
+  @@index([roomId, dayOfWeek])
+}
+
+model Announcement {
+  id             String    @id @default(cuid())
+  title          String
+  body           String
+  audience       String
+  targetDivision String?
+  targetClassId  String?
+  priority       String    @default("NORMAL")
+  isPinned       Boolean   @default(false)
+  expiresAt      DateTime?
+  publishedById  String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  targetClass SchoolClass? @relation(fields: [targetClassId], references: [id])
+  publishedBy User         @relation("AnnouncementPublisher", fields: [publishedById], references: [id])
+
+  @@index([audience, isPinned, createdAt])
+}
+
+model ApprovalRequest {
+  id                  String    @id @default(cuid())
+  type                String
+  status              String    @default("PENDING")
+  requesterId         String
+  courseId            String?
+  subjectAction       String?
+  targetClassId       String?
+  leaveStartDate      String?
+  leaveEndDate        String?
+  substituteTeacherId String?
+  reason              String
+  decisionNote        String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  requester         User         @relation("ApprovalRequester", fields: [requesterId], references: [id])
+  course            Course?      @relation(fields: [courseId], references: [id])
+  targetClass       SchoolClass? @relation(fields: [targetClassId], references: [id])
+  substituteTeacher User?        @relation("SubstituteTeacher", fields: [substituteTeacherId], references: [id])
+  reviewedBy        User?        @relation("ApprovalReviewer", fields: [reviewedById], references: [id])
+
+  @@index([status, type, createdAt])
+  @@index([requesterId, status])
+  @@index([substituteTeacherId, status])
+}
+
+model FeeTemplate {
+  id          String   @id @default(cuid())
+  termId      String
+  title       String
+  feeCategory String
+  currency    String
+  amountCents Int
+  dueDate     DateTime
+  division    String?
+  gradeLevel  String?
+  scholarType String   @default("ALL")
+  createdAt   DateTime @default(now())
+
+  term     Term             @relation(fields: [termId], references: [id])
+  invoices StudentInvoice[]
+
+  @@unique([termId, title, currency])
+}
+
+model StudentInvoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique
+  studentId     String
+  termId        String
+  feeTemplateId String?
+  title         String
+  feeCategory   String
+  currency      String
+  amountCents   Int
+  dueDate       DateTime
+  status        String   @default("UNPAID")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  student     User             @relation("StudentInvoices", fields: [studentId], references: [id])
+  term        Term             @relation(fields: [termId], references: [id])
+  feeTemplate FeeTemplate?     @relation(fields: [feeTemplateId], references: [id])
+  payments    InvoicePayment[]
+
+  @@unique([studentId, feeTemplateId])
+  @@index([termId, currency, status])
+  @@index([studentId, termId])
+}
+
+model InvoicePayment {
+  id           String   @id @default(cuid())
+  invoiceId    String
+  currency     String
+  amountCents  Int
+  method       String
+  reference    String?
+  paidAt       DateTime @default(now())
+  recordedById String
+  note         String?
+
+  invoice    StudentInvoice @relation(fields: [invoiceId], references: [id])
+  recordedBy User           @relation("PaymentRecorder", fields: [recordedById], references: [id])
+
+  @@index([invoiceId, paidAt])
+}
+
+model TermReportRemark {
+  id                 String   @id @default(cuid())
+  studentId          String
+  termId             String
+  classTeacherRemark String?
+  headRemark         String?
+  updatedById        String
+  updatedAt          DateTime @updatedAt
+
+  student   User @relation("StudentRemarks", fields: [studentId], references: [id])
+  term      Term @relation(fields: [termId], references: [id])
+  updatedBy User @relation("RemarkAuthor", fields: [updatedById], references: [id])
+
+  @@unique([studentId, termId])
 }
 
 model AIInsight {

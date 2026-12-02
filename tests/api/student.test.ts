@@ -67,7 +67,7 @@ describe('Student API', () => {
 
     const tRes = await dashboardGET(
       new Request('http://localhost/api/student/dashboard', {
-        headers: { cookie: await authCookie('prof.clarke@edupulse.local') },
+        headers: { cookie: await authCookie('mr.moyo@edupulse.local') },
       })
     );
     expect(tRes.status).toBe(403);
@@ -88,20 +88,20 @@ describe('Student API', () => {
     const student = await prisma.user.findUniqueOrThrow({
       where: { email: 'student1@edupulse.local' },
     });
-    const cs101 = await prisma.course.findFirstOrThrow({
-      where: { code: 'CS-101' },
+    const g6eMath = await prisma.course.findFirstOrThrow({
+      where: { code: 'G6E-MATH' },
     });
     const cookie = await authCookie(student.email);
 
     const okRes = await studentCourseGET(
-      new Request(`http://localhost/api/student/courses/${cs101.id}`, {
+      new Request(`http://localhost/api/student/courses/${g6eMath.id}`, {
         headers: { cookie },
       }),
-      { params: Promise.resolve({ courseId: cs101.id }) }
+      { params: Promise.resolve({ courseId: g6eMath.id }) }
     );
     expect(okRes.status).toBe(200);
     const okBody = await okRes.json();
-    expect(okBody.course.code).toBe('CS-101');
+    expect(okBody.course.code).toBe('G6E-MATH');
     expect(okBody.course.teacher.name).toBeTruthy();
     expect(okBody.assignments.length).toBeGreaterThanOrEqual(4);
     expect(okBody.metrics.targetFeasibility.length).toBeGreaterThan(0);
@@ -117,10 +117,10 @@ describe('Student API', () => {
 
     // Temporarily drop enrollment to verify 403
     const enrollment = await prisma.enrollment.findUniqueOrThrow({
-      where: { courseId_studentId: { courseId: cs101.id, studentId: student.id } },
+      where: { courseId_studentId: { courseId: g6eMath.id, studentId: student.id } },
     });
     const assignment = await prisma.assignment.findFirstOrThrow({
-      where: { courseId: cs101.id },
+      where: { courseId: g6eMath.id },
     });
 
     try {
@@ -130,10 +130,10 @@ describe('Student API', () => {
       });
 
       const droppedCourseRes = await studentCourseGET(
-        new Request(`http://localhost/api/student/courses/${cs101.id}`, {
+        new Request(`http://localhost/api/student/courses/${g6eMath.id}`, {
           headers: { cookie },
         }),
-        { params: Promise.resolve({ courseId: cs101.id }) }
+        { params: Promise.resolve({ courseId: g6eMath.id }) }
       );
       expect(droppedCourseRes.status).toBe(403);
 
@@ -280,16 +280,18 @@ describe('Student API', () => {
 
   it('rejects submissions for inactive terms with 409 TERM_INACTIVE', async () => {
     const teacher = await prisma.user.findUniqueOrThrow({
-      where: { email: 'prof.clarke@edupulse.local' },
+      where: { email: 'mr.moyo@edupulse.local' },
     });
     const student = await prisma.user.findUniqueOrThrow({
       where: { email: 'student1@edupulse.local' },
     });
     const pastTerm = await prisma.term.create({
       data: {
-        name: 'Student Archive 2025',
-        startDate: new Date('2025-01-01'),
-        endDate: new Date('2025-05-01'),
+        name: 'Term 1 2025',
+        academicYear: 2025,
+        termNumber: 1,
+        startDate: new Date('2025-01-14'),
+        endDate: new Date('2025-04-10'),
         isActive: false,
       },
     });
@@ -297,7 +299,7 @@ describe('Student API', () => {
       data: {
         code: 'OLD-S1',
         title: 'Archive Course',
-        department: 'CS',
+        department: 'Primary Core',
         description: 'Archive',
         termId: pastTerm.id,
         teacherId: teacher.id,
@@ -385,20 +387,20 @@ describe('Student API', () => {
     }
 
     const planPayload = {
-      overview: 'Focus on CS-101 Recursion and catch up on missing assignments.',
+      overview: 'Focus on G6E-MATH Percentages & Ratios and catch up on missing assignments.',
       priorities: [
         {
-          courseCode: 'CS-101',
-          topic: 'Recursion',
+          courseCode: 'G6E-MATH',
+          topic: 'Percentages & Ratios',
           reason: 'Recent score dropped to 68% and missing work lowers average.',
-          actionItems: ['Rework base-case exercises', 'Attend office hours'],
+          actionItems: ['Rework ratio exercises', 'Attend afternoon remedial clinic'],
         },
       ],
       weeklySchedule: [
         {
           day: 'Monday',
-          focus: 'CS-101 Recursion & Dynamic Programming',
-          tasks: ['Review recurrence relations for 45 mins'],
+          focus: 'G6E-MATH Percentages & Measurement',
+          tasks: ['Review ratio conversion problems for 45 mins'],
         },
       ],
     };
@@ -428,7 +430,7 @@ describe('Student API', () => {
     const promptArg = jsonMock.mock.calls[0][0];
     expect(promptArg.userPrompt).toContain('targetFeasibility');
     expect(promptArg.userPrompt).toContain('requiredAvgOnRemainingPct');
-    expect(promptArg.userPrompt).toContain('CS-101');
+    expect(promptArg.userPrompt).toContain('G6E-MATH');
 
     const audit = await prisma.auditLog.findFirst({
       where: { action: 'AI_INSIGHT_GENERATED', entityId: postBody.insight.id },
@@ -500,7 +502,7 @@ describe('Student API', () => {
     // Successful chat call
     const chatMock = vi
       .fn()
-      .mockResolvedValue('In CS-101, here is your exact feasibility breakdown to reach 85%.');
+      .mockResolvedValue('In G6E-MATH, here is your exact feasibility breakdown to reach 85%.');
     vi.spyOn(aiProviderModule, 'getAIProvider').mockReturnValue({
       providerName: 'openai',
       modelName: 'gpt-4o-mini',
@@ -522,13 +524,13 @@ describe('Student API', () => {
     expect(chatBody.userMessage.role).toBe('USER');
     expect(chatBody.userMessage.content).toBe('What do I need on remaining work to reach 85%?');
     expect(chatBody.assistantMessage.role).toBe('ASSISTANT');
-    expect(chatBody.assistantMessage.content).toContain('CS-101');
+    expect(chatBody.assistantMessage.content).toContain('G6E-MATH');
 
     const callArg = chatMock.mock.calls[0][0];
     expect(callArg.systemPrompt).toContain(student.name);
     expect(callArg.systemPrompt).toContain('targetFeasibility');
     expect(callArg.systemPrompt).toContain('requiredAvgOnRemainingPct');
-    expect(callArg.systemPrompt).toContain('CS-101');
+    expect(callArg.systemPrompt).toContain('G6E-MATH');
     expect(callArg.userMessage).toBe('What do I need on remaining work to reach 85%?');
 
     const historyRes = await coachChatGET(

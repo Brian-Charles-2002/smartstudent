@@ -138,7 +138,7 @@ describe('Auth & RBAC guards', () => {
   });
 
   it('returns 403 when role does not match requireRole', async () => {
-    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'prof.clarke@edupulse.local' } });
+    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'mr.moyo@edupulse.local' } });
     const token = await signSessionToken({ userId: teacher.id, role: 'TEACHER' });
     const req = new Request('http://localhost/api/admin/overview', {
       headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },

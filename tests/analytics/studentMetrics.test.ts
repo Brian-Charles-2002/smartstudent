@@ -25,10 +25,10 @@ describe('studentMetrics analytics', () => {
   });
 
   it('flags seeded at-risk students with accurate deterministic metrics and excludes dropped/inactive students', async () => {
-    const cs101 = await prisma.course.findFirstOrThrow({ where: { code: 'CS-101' } });
-    const metrics = await computeCourseMetrics(cs101.id);
+    const g6eMath = await prisma.course.findFirstOrThrow({ where: { code: 'G6E-MATH' } });
+    const metrics = await computeCourseMetrics(g6eMath.id);
 
-    expect(metrics.length).toBe(12);
+    expect(metrics.length).toBe(4);
     const flagged = metrics.filter((m) => m.riskFlags.length > 0);
     expect(flagged.length).toBeGreaterThanOrEqual(2);
     for (const row of flagged) {
@@ -62,7 +62,7 @@ describe('studentMetrics analytics', () => {
     const s4User = await prisma.user.findUniqueOrThrow({ where: { email: 'student4@edupulse.local' } });
     try {
       await prisma.enrollment.update({
-        where: { courseId_studentId: { courseId: cs101.id, studentId: s1User.id } },
+        where: { courseId_studentId: { courseId: g6eMath.id, studentId: s1User.id } },
         data: { status: 'DROPPED', droppedAt: new Date() },
       });
       await prisma.user.update({
@@ -70,13 +70,13 @@ describe('studentMetrics analytics', () => {
         data: { isActive: false },
       });
 
-      const filteredMetrics = await computeCourseMetrics(cs101.id);
-      expect(filteredMetrics.length).toBe(10);
+      const filteredMetrics = await computeCourseMetrics(g6eMath.id);
+      expect(filteredMetrics.length).toBe(2);
       expect(filteredMetrics.some((m) => m.studentId === s1User.id)).toBe(false);
       expect(filteredMetrics.some((m) => m.studentId === s4User.id)).toBe(false);
     } finally {
       await prisma.enrollment.update({
-        where: { courseId_studentId: { courseId: cs101.id, studentId: s1User.id } },
+        where: { courseId_studentId: { courseId: g6eMath.id, studentId: s1User.id } },
         data: { status: 'ACTIVE', droppedAt: null },
       });
       await prisma.user.update({
@@ -264,11 +264,11 @@ describe('studentMetrics analytics', () => {
   });
 
   it('computes course weak spots grouped by topic sorted by lowest average', async () => {
-    const cs101 = await prisma.course.findFirstOrThrow({ where: { code: 'CS-101' } });
-    const weakSpots = await computeCourseWeakSpots(cs101.id);
+    const g6eMath = await prisma.course.findFirstOrThrow({ where: { code: 'G6E-MATH' } });
+    const weakSpots = await computeCourseWeakSpots(g6eMath.id);
 
-    expect(weakSpots.courseCode).toBe('CS-101');
-    expect(weakSpots.activeStudentCount).toBe(12);
+    expect(weakSpots.courseCode).toBe('G6E-MATH');
+    expect(weakSpots.activeStudentCount).toBe(4);
     expect(weakSpots.topics.length).toBe(4);
     expect(weakSpots.courseAveragePct).not.toBeNull();
 
@@ -282,7 +282,7 @@ describe('studentMetrics analytics', () => {
       expect(curr).toBeGreaterThanOrEqual(prev);
     }
     const lastTopic = weakSpots.topics[weakSpots.topics.length - 1];
-    expect(lastTopic.topic).toBe('Dynamic Programming');
+    expect(lastTopic.topic).toBe('Problem Solving');
     expect(lastTopic.averagePct).toBeNull();
     expect(lastTopic.effectiveAveragePct).toBeNull();
   });
@@ -292,9 +292,11 @@ describe('studentMetrics analytics', () => {
     const teacher = await prisma.user.findFirstOrThrow({ where: { role: 'TEACHER' } });
     const pastTerm = await prisma.term.create({
       data: {
-        name: 'Spring 2026',
-        startDate: new Date('2026-01-15'),
-        endDate: new Date('2026-05-15'),
+        name: 'Term 1 2025',
+        academicYear: 2025,
+        termNumber: 1,
+        startDate: new Date('2025-01-14'),
+        endDate: new Date('2025-04-10'),
         isActive: false,
       },
     });
@@ -302,7 +304,7 @@ describe('studentMetrics analytics', () => {
       data: {
         code: 'HIST-100',
         title: 'Past Course',
-        department: 'History',
+        department: 'Arts & Humanities',
         description: 'Inactive term course',
         termId: pastTerm.id,
         teacherId: teacher.id,
@@ -314,13 +316,13 @@ describe('studentMetrics analytics', () => {
 
     try {
       const snap = await computeStudentProgressSnapshot(student2.id);
-      expect(snap.termName).toBe('Fall 2026');
-      expect(snap.courses.length).toBe(4);
+      expect(snap.termName).toBe('Term 3 2026');
+      expect(snap.courses.length).toBe(3);
       expect(snap.courses.some((c) => c.courseCode === 'HIST-100')).toBe(false);
       expect(snap.overallAverage).not.toBeNull();
       expect(snap.overallAttendanceRate).not.toBeNull();
       expect(snap.highestRiskLevel).toBe('HIGH');
-      expect(snap.upcomingDeadlines.length).toBeGreaterThanOrEqual(4);
+      expect(snap.upcomingDeadlines.length).toBeGreaterThanOrEqual(3);
       expect(snap.gradeTrend.length).toBeGreaterThanOrEqual(4);
       expect(snap.courses[0].targetFeasibility.length).toBeGreaterThanOrEqual(3);
     } finally {
@@ -332,36 +334,36 @@ describe('studentMetrics analytics', () => {
 
   it('aggregates school metrics strictly for active term with zero individual submission content', async () => {
     const agg = await computeSchoolAggregateMetrics();
-    expect(agg.termName).toBe('Fall 2026');
-    expect(agg.activeCourseCount).toBe(4);
-    expect(agg.activeStudentCount).toBe(12);
-    expect(agg.activeTeacherCount).toBe(2);
-    expect(agg.departments.length).toBeGreaterThanOrEqual(2);
+    expect(agg.termName).toBe('Term 3 2026');
+    expect(agg.activeCourseCount).toBe(12);
+    expect(agg.activeStudentCount).toBe(16);
+    expect(agg.activeTeacherCount).toBe(4);
+    expect(agg.departments.length).toBeGreaterThanOrEqual(3);
     expect(agg.schoolAverageGrade).not.toBeNull();
     expect(agg.schoolAttendanceRate).not.toBeNull();
     expect(agg.atRiskStudentCount).toBeGreaterThanOrEqual(2);
 
     const serialized = JSON.stringify(agg);
     expect(serialized).not.toContain('passwordHash');
-    expect(serialized).not.toContain('Completed CS-101');
-    expect(serialized).not.toContain('Initial algorithm writeup');
+    expect(serialized).not.toContain('Completed G6E-MATH');
+    expect(serialized).not.toContain('Initial fractions');
   });
 
   it('excludes deactivated students and dropped enrollments from student snapshot and school aggregates', async () => {
     const s5 = await prisma.user.findUniqueOrThrow({ where: { email: 'student5@edupulse.local' } });
-    const cs101 = await prisma.course.findFirstOrThrow({ where: { code: 'CS-101' } });
+    const f2aMath = await prisma.course.findFirstOrThrow({ where: { code: 'F2A-MATH' } });
     const baselineAgg = await computeSchoolAggregateMetrics();
 
     try {
-      // Drop student 5 from CS-101 first
+      // Drop student 5 from F2A-MATH first
       await prisma.enrollment.update({
-        where: { courseId_studentId: { courseId: cs101.id, studentId: s5.id } },
+        where: { courseId_studentId: { courseId: f2aMath.id, studentId: s5.id } },
         data: { status: 'DROPPED', droppedAt: new Date() },
       });
 
       const snapAfterDrop = await computeStudentProgressSnapshot(s5.id);
-      expect(snapAfterDrop.courses.length).toBe(3);
-      expect(snapAfterDrop.courses.some((c) => c.courseCode === 'CS-101')).toBe(false);
+      expect(snapAfterDrop.courses.length).toBe(2);
+      expect(snapAfterDrop.courses.some((c) => c.courseCode === 'F2A-MATH')).toBe(false);
 
       const aggAfterDrop = await computeSchoolAggregateMetrics();
       expect(aggAfterDrop.activeEnrollmentCount).toBe(baselineAgg.activeEnrollmentCount - 1);
@@ -381,7 +383,7 @@ describe('studentMetrics analytics', () => {
     } finally {
       await prisma.user.update({ where: { id: s5.id }, data: { isActive: true } });
       await prisma.enrollment.update({
-        where: { courseId_studentId: { courseId: cs101.id, studentId: s5.id } },
+        where: { courseId_studentId: { courseId: f2aMath.id, studentId: s5.id } },
         data: { status: 'ACTIVE', droppedAt: null },
       });
     }

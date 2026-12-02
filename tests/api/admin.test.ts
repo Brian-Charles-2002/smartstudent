@@ -76,7 +76,7 @@ describe('Admin API', () => {
     expect((await overviewGET(unauthReq)).status).toBe(401);
 
     const tReq = new Request('http://localhost/api/admin/overview', {
-      headers: { cookie: await authCookie('prof.clarke@edupulse.local') },
+      headers: { cookie: await authCookie('mr.moyo@edupulse.local') },
     });
     expect((await overviewGET(tReq)).status).toBe(403);
 
@@ -91,10 +91,10 @@ describe('Admin API', () => {
     const res = await overviewGET(aReq);
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.kpis.activeCourseCount).toBe(4);
-    expect(data.activeTerm).toMatchObject({ name: 'Fall 2026', isActive: true });
-    expect(data.userCounts.byRole.STUDENT).toBeGreaterThanOrEqual(12);
-    expect(data.userCounts.byRole.TEACHER).toBeGreaterThanOrEqual(2);
+    expect(data.kpis.activeCourseCount).toBe(12);
+    expect(data.activeTerm).toMatchObject({ name: 'Term 3 2026', isActive: true });
+    expect(data.userCounts.byRole.STUDENT).toBeGreaterThanOrEqual(16);
+    expect(data.userCounts.byRole.TEACHER).toBeGreaterThanOrEqual(4);
   });
 
   it('lists sanitized users, creates a user with audit log, and blocks self-deactivation with 400', async () => {
@@ -106,7 +106,7 @@ describe('Admin API', () => {
     );
     expect(listRes.status).toBe(200);
     const listBody = await listRes.json();
-    expect(listBody.users.length).toBeGreaterThanOrEqual(15);
+    expect(listBody.users.length).toBeGreaterThanOrEqual(21);
     expect(listBody.users[0].passwordHash).toBeUndefined();
 
     const uniqueEmail = `temp.teacher.${Date.now()}@edupulse.local`;
@@ -147,7 +147,7 @@ describe('Admin API', () => {
 
   it('[Review Focus #4] blocks deactivating a teacher who owns active-term courses with 409', async () => {
     const teacher = await prisma.user.findUniqueOrThrow({
-      where: { email: 'prof.clarke@edupulse.local' },
+      where: { email: 'mr.moyo@edupulse.local' },
     });
     const req = new Request(`http://localhost/api/admin/users/${teacher.id}`, {
       method: 'PATCH',
@@ -264,8 +264,8 @@ describe('Admin API', () => {
   it('creates and updates courses validating teacher role and exposes audit logs', async () => {
     const adminCookie = await authCookie('admin@edupulse.local');
     const activeTerm = await prisma.term.findFirstOrThrow({ where: { isActive: true } });
-    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'prof.clarke@edupulse.local' } });
-    const patel = await prisma.user.findUniqueOrThrow({ where: { email: 'prof.patel@edupulse.local' } });
+    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: 'mr.moyo@edupulse.local' } });
+    const ncube = await prisma.user.findUniqueOrThrow({ where: { email: 'mrs.ncube@edupulse.local' } });
     const student = await prisma.user.findUniqueOrThrow({ where: { email: 'student1@edupulse.local' } });
 
     // Reject assigning a STUDENT as course teacher
@@ -275,8 +275,8 @@ describe('Admin API', () => {
         headers: { cookie: adminCookie, 'content-type': 'application/json' },
         body: JSON.stringify({
           code: 'BAD-100',
-          title: 'Invalid Course',
-          department: 'Computer Science',
+          title: 'Invalid Subject',
+          department: 'Sciences',
           termId: activeTerm.id,
           teacherId: student.id,
         }),
@@ -289,10 +289,10 @@ describe('Admin API', () => {
         method: 'POST',
         headers: { cookie: adminCookie, 'content-type': 'application/json' },
         body: JSON.stringify({
-          code: 'CS-399',
-          title: 'Distributed Systems',
-          department: 'Computer Science',
-          description: 'Consensus and replication.',
+          code: 'F4A-HIST',
+          title: 'O-Level History',
+          department: 'Arts & Humanities',
+          description: 'Zimbabwean and regional history.',
           termId: activeTerm.id,
           teacherId: teacher.id,
         }),
@@ -306,28 +306,28 @@ describe('Admin API', () => {
       new Request(`http://localhost/api/admin/courses/${course.id}`, {
         method: 'PATCH',
         headers: { cookie: adminCookie, 'content-type': 'application/json' },
-        body: JSON.stringify({ teacherId: patel.id, title: 'Distributed Systems II' }),
+        body: JSON.stringify({ teacherId: ncube.id, title: 'O-Level History II' }),
       }),
       { params: Promise.resolve({ courseId: course.id }) }
     );
     expect(patchRes.status).toBe(200);
     const patched = await patchRes.json();
-    expect(patched.course.title).toBe('Distributed Systems II');
-    expect(patched.course.teacherId).toBe(patel.id);
+    expect(patched.course.title).toBe('O-Level History II');
+    expect(patched.course.teacherId).toBe(ncube.id);
 
     // Metadata-only edit succeeds when keeping an inactive current teacher, while reassigning to an inactive teacher fails
-    await prisma.user.update({ where: { id: patel.id }, data: { isActive: false } });
+    await prisma.user.update({ where: { id: ncube.id }, data: { isActive: false } });
     try {
       const metadataOnlyRes = await coursePATCH(
         new Request(`http://localhost/api/admin/courses/${course.id}`, {
           method: 'PATCH',
           headers: { cookie: adminCookie, 'content-type': 'application/json' },
-          body: JSON.stringify({ teacherId: patel.id, title: 'Distributed Systems III' }),
+          body: JSON.stringify({ teacherId: ncube.id, title: 'O-Level History III' }),
         }),
         { params: Promise.resolve({ courseId: course.id }) }
       );
       expect(metadataOnlyRes.status).toBe(200);
-      expect((await metadataOnlyRes.json()).course.title).toBe('Distributed Systems III');
+      expect((await metadataOnlyRes.json()).course.title).toBe('O-Level History III');
 
       const reassignToInactiveRes = await coursePATCH(
         new Request(`http://localhost/api/admin/courses/${course.id}`, {
@@ -343,13 +343,13 @@ describe('Admin API', () => {
         new Request(`http://localhost/api/admin/courses/${course.id}`, {
           method: 'PATCH',
           headers: { cookie: adminCookie, 'content-type': 'application/json' },
-          body: JSON.stringify({ teacherId: patel.id }),
+          body: JSON.stringify({ teacherId: ncube.id }),
         }),
         { params: Promise.resolve({ courseId: course.id }) }
       );
       expect(failInactiveReassign.status).toBe(400);
     } finally {
-      await prisma.user.update({ where: { id: patel.id }, data: { isActive: true } });
+      await prisma.user.update({ where: { id: ncube.id }, data: { isActive: true } });
     }
 
     const listCoursesRes = await coursesGET(
@@ -357,7 +357,7 @@ describe('Admin API', () => {
     );
     expect(listCoursesRes.status).toBe(200);
     const coursesBody = await listCoursesRes.json();
-    expect(coursesBody.courses.length).toBeGreaterThanOrEqual(5);
+    expect(coursesBody.courses.length).toBeGreaterThanOrEqual(13);
 
     const logsRes = await auditLogsGET(
       new Request('http://localhost/api/admin/audit-logs?action=COURSE_CREATED&limit=10', {
@@ -406,12 +406,12 @@ describe('Admin API', () => {
     });
 
     const generateStructuredJSON = vi.fn().mockResolvedValue({
-      executiveSummary: 'Fall 2026 shows steady CS performance with targeted support needed in Math.',
-      highlights: ['CS-101 maintains strong average across 12 enrolled students.'],
-      risksAndPriorities: ['Provide early outreach for students with missing past-due assignments.'],
+      executiveSummary: 'Term 3 2026 shows steady Primary Core and Sciences performance with targeted support needed.',
+      highlights: ['G6E-MATH maintains strong mastery for top scholars in Grade 6 East.'],
+      risksAndPriorities: ['Provide early outreach for scholars with missing past-due assignments.'],
       departmentNotes: [
-        { department: 'Computer Science', observation: 'Healthy attendance and engagement.' },
-        { department: 'Mathematics & Data', observation: 'Monitor missing assignments.' },
+        { department: 'Primary Core', observation: 'Strong Grade 6 engagement; monitor two at-risk pupils.' },
+        { department: 'Sciences', observation: 'Healthy attendance and laboratory work.' },
       ],
     });
 
@@ -433,7 +433,7 @@ describe('Admin API', () => {
     createdInsightIds.push(okBody.insight.id);
     expect(okBody.insight.scope).toBe('SCHOOL');
     expect(okBody.insight.type).toBe('SCHOOL_SUMMARY');
-    expect(okBody.insight.payload.executiveSummary).toContain('Fall 2026');
+    expect(okBody.insight.payload.executiveSummary).toContain('Term 3 2026');
 
     expect(generateStructuredJSON).toHaveBeenCalledTimes(1);
     const promptArg = generateStructuredJSON.mock.calls[0][0];
