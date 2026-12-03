@@ -57,6 +57,7 @@ export interface TeacherAssignmentItem {
   title: string;
   description: string;
   topic: string;
+  category?: string;
   maxScore: number;
   weight: number;
   dueDate: string;
@@ -100,6 +101,14 @@ export interface TeacherCourseDetailResponse {
     description: string;
     termId: string;
     teacherId: string;
+    schoolClassId?: string | null;
+    schoolClass?: {
+      id: string;
+      name: string;
+      level: string;
+      division: string;
+      stream: string;
+    } | null;
     createdAt: string;
     term: TermSummary;
     teacher: {

@@ -64,9 +64,18 @@ const KNOWN_ACTIONS = [
   'AI_ADMIN_CHAT_CLEARED',
   'AI_COACH_CHAT',
   'ASSIGNMENT_CREATED',
+  'ASSIGNMENT_UPDATED',
+  'ASSIGNMENT_DELETED',
+  'MARKSHEET_BATCH_GRADED',
   'SUBMISSION_SUBMITTED',
   'SUBMISSION_GRADED',
   'ATTENDANCE_RECORDED',
+  'HOMEROOM_ATTENDANCE_RECORDED',
+  'CONDUCT_NOTE_CREATED',
+  'CONDUCT_NOTE_DELETED',
+  'AI_TEACHER_REMARK_DRAFTED',
+  'AI_TEACHER_CHAT',
+  'AI_TEACHER_CHAT_CLEARED',
 ];
 
 const KNOWN_ENTITY_TYPES = [
@@ -85,9 +94,12 @@ const KNOWN_ENTITY_TYPES = [
   'InvoicePayment',
   'AIInsight',
   'AdminChatMessage',
+  'TeacherChatMessage',
   'StudyCoachMessage',
   'Assignment',
   'Submission',
+  'HomeroomAttendanceRecord',
+  'StudentConductNote',
 ];
 
 const PAGE_LIMIT = 25;

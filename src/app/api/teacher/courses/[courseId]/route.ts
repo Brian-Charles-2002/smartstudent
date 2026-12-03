@@ -43,6 +43,7 @@ export async function GET(
           title: true,
           description: true,
           topic: true,
+          category: true,
           maxScore: true,
           weight: true,
           dueDate: true,

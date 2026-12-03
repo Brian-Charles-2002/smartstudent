@@ -30,6 +30,7 @@ describe('Student and Teacher portal navigation', () => {
     const hrefs = TEACHER_NAV_ITEMS.map((item) => item.href);
     expect(hrefs).toEqual([
       '/teacher',
+      '/teacher/homeroom',
       '/teacher/schedule',
       '/teacher/requests',
     ]);

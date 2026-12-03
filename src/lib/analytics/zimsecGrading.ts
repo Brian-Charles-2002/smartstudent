@@ -105,6 +105,24 @@ export function formatGradeLevelLabel(level: string): string {
   return GRADE_LEVEL_LABELS[level] ?? level;
 }
 
+const GRADE_LEVEL_SET: ReadonlySet<string> = new Set(GRADE_LEVELS);
+
+/**
+ * Resolves a valid Zimbabwean GradeLevel from primary/fallback inputs, defaulting to `'FORM_1'`.
+ */
+export function resolveZimsecLevel(
+  primaryLevel?: string | null,
+  fallbackLevel?: string | null
+): GradeLevel {
+  if (primaryLevel && GRADE_LEVEL_SET.has(primaryLevel)) {
+    return primaryLevel as GradeLevel;
+  }
+  if (fallbackLevel && GRADE_LEVEL_SET.has(fallbackLevel)) {
+    return fallbackLevel as GradeLevel;
+  }
+  return 'FORM_1';
+}
+
 function getScaleForLevel(level: GradeLevel): ZimsecScale {
   if (level.startsWith('GRADE_')) return 'PRIMARY_UNITS';
   if (level === 'FORM_5' || level === 'FORM_6') return 'ALEVEL';

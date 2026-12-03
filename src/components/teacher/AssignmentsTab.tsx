@@ -7,13 +7,20 @@ import {
   Clock,
   FileText,
   Lock,
+  Pencil,
   Plus,
   Sparkles,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { AIErrorBanner } from '@/components/AIErrorBanner';
 import type { FeedbackDraft } from '@/lib/ai/schemas';
 import type { CourseStudentMetric } from '@/lib/analytics/studentMetrics';
+import {
+  ASSIGNMENT_CATEGORIES,
+  ASSIGNMENT_CATEGORY_LABELS,
+  type AssignmentCategory,
+} from '@/lib/teacher/assignments';
 import {
   formatDateTime,
   formatShortDate,
@@ -37,6 +44,24 @@ function getDefaultDueDateInput(): string {
   const month = String(target.getMonth() + 1).padStart(2, '0');
   const day = String(target.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}T23:59`;
+}
+
+function toLocalDateTimeValue(iso: string): string {
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return getDefaultDueDateInput();
+  const year = target.getFullYear();
+  const month = String(target.getMonth() + 1).padStart(2, '0');
+  const day = String(target.getDate()).padStart(2, '0');
+  const hours = String(target.getHours()).padStart(2, '0');
+  const minutes = String(target.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
+function getCategoryLabel(cat?: string): string {
+  if (cat && cat in ASSIGNMENT_CATEGORY_LABELS) {
+    return ASSIGNMENT_CATEGORY_LABELS[cat as AssignmentCategory];
+  }
+  return 'Homework';
 }
 
 function getSubmissionState(
@@ -78,6 +103,7 @@ export function AssignmentsTab({
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('');
+  const [category, setCategory] = useState<AssignmentCategory>('HOMEWORK');
   const [maxScore, setMaxScore] = useState('100');
   const [weight, setWeight] = useState('10');
   const [dueDate, setDueDate] = useState(getDefaultDueDateInput);
@@ -85,6 +111,19 @@ export function AssignmentsTab({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
+
+  // Edit / Delete selected assignment state
+  const [showEditForm, setShowEditForm] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editTopic, setEditTopic] = useState('');
+  const [editCategory, setEditCategory] = useState<AssignmentCategory>('HOMEWORK');
+  const [editMaxScore, setEditMaxScore] = useState('100');
+  const [editWeight, setEditWeight] = useState('10');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [updatingAssignment, setUpdatingAssignment] = useState(false);
+  const [deletingAssignment, setDeletingAssignment] = useState(false);
+  const [manageError, setManageError] = useState<string | null>(null);
 
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string | null>(
     assignments[0]?.id ?? null
@@ -164,6 +203,8 @@ export function AssignmentsTab({
     setGradeSuccess(null);
     setAiError(null);
     setAiDraftMeta(null);
+    setShowEditForm(false);
+    setManageError(null);
   }, [selectedAssignmentId, selectedStudentId]);
 
   // Populate score and feedback inputs from the active submission
@@ -217,6 +258,7 @@ export function AssignmentsTab({
         body: JSON.stringify({
           title: title.trim(),
           topic: topic.trim(),
+          category,
           maxScore: parsedMaxScore,
           weight: parsedWeight,
           dueDate: new Date(dueDate).toISOString(),
@@ -236,6 +278,7 @@ export function AssignmentsTab({
 
       setTitle('');
       setTopic('');
+      setCategory('HOMEWORK');
       setMaxScore('100');
       setWeight('10');
       setDueDate(getDefaultDueDateInput());
@@ -250,6 +293,107 @@ export function AssignmentsTab({
       setCreateError('Network error while creating assignment.');
     } finally {
       setCreating(false);
+    }
+  }
+
+  function openEditAssignment() {
+    if (!selectedAssignment) return;
+    setEditTitle(selectedAssignment.title);
+    setEditTopic(selectedAssignment.topic);
+    setEditCategory(
+      selectedAssignment.category &&
+        selectedAssignment.category in ASSIGNMENT_CATEGORY_LABELS
+        ? (selectedAssignment.category as AssignmentCategory)
+        : 'HOMEWORK'
+    );
+    setEditMaxScore(String(selectedAssignment.maxScore));
+    setEditWeight(String(selectedAssignment.weight));
+    setEditDueDate(toLocalDateTimeValue(selectedAssignment.dueDate));
+    setEditDescription(selectedAssignment.description ?? '');
+    setManageError(null);
+    setShowEditForm((prev) => !prev);
+  }
+
+  async function handleUpdateAssignment(event: FormEvent) {
+    event.preventDefault();
+    if (isReadOnly || !selectedAssignment) return;
+    setManageError(null);
+
+    const parsedMax = Number(editMaxScore);
+    const parsedWeight = Number(editWeight);
+    if (!Number.isFinite(parsedMax) || parsedMax <= 0) {
+      setManageError('Max score must be greater than 0.');
+      return;
+    }
+    if (!Number.isFinite(parsedWeight) || parsedWeight <= 0 || parsedWeight > 100) {
+      setManageError('Weight must be between 0 and 100.');
+      return;
+    }
+    if (!editDueDate || Number.isNaN(Date.parse(editDueDate))) {
+      setManageError('Please provide a valid due date.');
+      return;
+    }
+
+    setUpdatingAssignment(true);
+    try {
+      const response = await fetch(
+        `/api/teacher/courses/${courseId}/assignments/${selectedAssignment.id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: editTitle.trim(),
+            topic: editTopic.trim(),
+            category: editCategory,
+            maxScore: parsedMax,
+            weight: parsedWeight,
+            dueDate: new Date(editDueDate).toISOString(),
+            description: editDescription.trim(),
+          }),
+        }
+      );
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setManageError(json.error ?? 'Failed to update assignment.');
+        return;
+      }
+      setShowEditForm(false);
+      setCreateSuccess('Assessment updated.');
+      await onRefresh();
+    } catch {
+      setManageError('Network error while updating assessment.');
+    } finally {
+      setUpdatingAssignment(false);
+    }
+  }
+
+  async function handleDeleteAssignment() {
+    if (isReadOnly || !selectedAssignment || deletingAssignment) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Delete "${selectedAssignment.title}"? This cannot be undone.`)
+    ) {
+      return;
+    }
+    setManageError(null);
+    setDeletingAssignment(true);
+    try {
+      const response = await fetch(
+        `/api/teacher/courses/${courseId}/assignments/${selectedAssignment.id}`,
+        { method: 'DELETE' }
+      );
+      const json = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setManageError(json.error ?? 'Failed to delete assessment.');
+        return;
+      }
+      setCreateSuccess(`Deleted "${selectedAssignment.title}".`);
+      setSelectedAssignmentId(null);
+      await onRefresh();
+    } catch {
+      setManageError('Network error while deleting assessment.');
+    } finally {
+      setDeletingAssignment(false);
     }
   }
 
@@ -473,7 +617,22 @@ export function AssignmentsTab({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Category *</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as AssignmentCategory)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                >
+                  {ASSIGNMENT_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {ASSIGNMENT_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Due Date *</label>
                 <input
@@ -576,9 +735,14 @@ export function AssignmentsTab({
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                        {assignment.topic}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          {getCategoryLabel(assignment.category)}
+                        </span>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                          {assignment.topic}
+                        </span>
+                      </div>
                       <span className="text-[11px] font-medium text-slate-500">
                         {assignment.maxScore} pts · {assignment.weight}% wt
                       </span>
@@ -623,6 +787,9 @@ export function AssignmentsTab({
                         <h3 className="text-lg font-bold text-slate-900">
                           {selectedAssignment.title}
                         </h3>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                          {getCategoryLabel(selectedAssignment.category)}
+                        </span>
                         <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
                           {selectedAssignment.topic}
                         </span>
@@ -632,7 +799,164 @@ export function AssignmentsTab({
                         {selectedAssignment.maxScore} · Weight: {selectedAssignment.weight}%
                       </p>
                     </div>
+
+                    {!isReadOnly ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={openEditAssignment}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteAssignment()}
+                          disabled={deletingAssignment}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {deletingAssignment ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
+
+                  {manageError ? (
+                    <div
+                      role="alert"
+                      className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+                    >
+                      <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                      <span>{manageError}</span>
+                    </div>
+                  ) : null}
+
+                  {showEditForm && !isReadOnly ? (
+                    <form
+                      onSubmit={handleUpdateAssignment}
+                      className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5"
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Title *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={160}
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Category *
+                          </label>
+                          <select
+                            value={editCategory}
+                            onChange={(e) => setEditCategory(e.target.value as AssignmentCategory)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          >
+                            {ASSIGNMENT_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {ASSIGNMENT_CATEGORY_LABELS[cat]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Topic *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={100}
+                            value={editTopic}
+                            onChange={(e) => setEditTopic(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Max Score *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            max={10000}
+                            step="any"
+                            value={editMaxScore}
+                            onChange={(e) => setEditMaxScore(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Weight (%) *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min={0.5}
+                            max={100}
+                            step="any"
+                            value={editWeight}
+                            onChange={(e) => setEditWeight(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            Due Date *
+                          </label>
+                          <input
+                            type="datetime-local"
+                            required
+                            value={editDueDate}
+                            onChange={(e) => setEditDueDate(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700">
+                          Description
+                        </label>
+                        <textarea
+                          rows={2}
+                          maxLength={4000}
+                          value={editDescription}
+                          onChange={(e) => setEditDescription(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowEditForm(false)}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={updatingAssignment}
+                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                        >
+                          {updatingAssignment ? 'Saving...' : 'Save Assessment'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+
                   {selectedAssignment.description ? (
                     <p className="mt-2.5 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
                       {selectedAssignment.description}

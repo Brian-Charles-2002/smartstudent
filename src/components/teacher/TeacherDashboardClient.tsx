@@ -7,10 +7,13 @@ import {
   ArrowRight,
   BookOpen,
   CalendarCheck,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   GraduationCap,
   Lock,
+  MapPin,
   RefreshCw,
   Save,
   ShieldAlert,
@@ -55,12 +58,71 @@ interface ClassReportCardsResponse {
   error?: string;
 }
 
+interface TodayLessonItem {
+  slotId: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  schoolClassName: string | null;
+  roomCode: string;
+  roomName: string;
+  building: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isReliefCoverage: boolean;
+  attendanceTakenToday: boolean;
+}
+
+interface PendingSubmissionQueueItem {
+  submissionId: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  assignmentId: string;
+  assignmentTitle: string;
+  maxScore: number;
+  studentId: string;
+  studentName: string;
+  submittedAt: string | null;
+  isLate: boolean;
+}
+
+interface TodayAtRiskItem {
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  studentId: string;
+  studentName: string;
+  riskLevel: string;
+  effectiveAverage: number | null;
+  attendanceRate: number | null;
+  missingPastDueCount: number;
+}
+
+interface TeacherTodayResponse {
+  todayDate: string;
+  todayDayOfWeek: number;
+  todayLessons: TodayLessonItem[];
+  pendingSubmissions: PendingSubmissionQueueItem[];
+  unmarkedTodayCount: number;
+  atRiskPupils: TodayAtRiskItem[];
+  homeroomClasses: Array<
+    HomeroomClassOption & {
+      capacity: number;
+      activePupils: number;
+      registerMarkedToday: boolean;
+    }
+  >;
+}
+
 export function TeacherDashboardClient({
   homeroomClasses,
 }: {
   homeroomClasses: HomeroomClassOption[];
 }) {
   const [data, setData] = useState<CoursesResponse | null>(null);
+  const [todayData, setTodayData] = useState<TeacherTodayResponse | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementNotice[]>([]);
   const [includePast, setIncludePast] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -84,15 +146,19 @@ export function TeacherDashboardClient({
     setError(null);
     try {
       const query = includePast ? '?includePast=true' : '';
-      const [coursesRes, announcementsRes] = await Promise.all([
+      const [coursesRes, announcementsRes, todayRes] = await Promise.all([
         fetch(`/api/teacher/courses${query}`, { cache: 'no-store' }),
         fetch('/api/teacher/announcements', { cache: 'no-store' }),
+        fetch('/api/teacher/today', { cache: 'no-store' }),
       ]);
 
       const coursesJson = await readApiJson<CoursesResponse & { error?: string }>(coursesRes);
       const announcementsJson = await readApiJson<
         AnnouncementsResponse & { error?: string }
       >(announcementsRes);
+      const todayJson = await readApiJson<TeacherTodayResponse & { error?: string }>(
+        todayRes
+      );
 
       if (!coursesRes.ok) {
         setError(coursesJson.error ?? 'Failed to load assigned class subjects.');
@@ -106,6 +172,9 @@ export function TeacherDashboardClient({
 
       if (announcementsRes.ok && Array.isArray(announcementsJson.announcements)) {
         setAnnouncements(announcementsJson.announcements);
+      }
+      if (todayRes.ok && Array.isArray(todayJson.todayLessons)) {
+        setTodayData(todayJson);
       }
     } catch {
       setError('Unable to reach the server while loading your class subjects.');
@@ -348,6 +417,179 @@ export function TeacherDashboardClient({
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
           {error}
         </div>
+      ) : null}
+
+      {/* My Teaching Day Operational Strip */}
+      {todayData ? (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <CalendarClock className="h-4 w-4 text-indigo-600" />
+                <h2 className="text-base font-bold text-slate-900">My Teaching Day</h2>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                  {todayData.todayDate}
+                </span>
+                {todayData.unmarkedTodayCount > 0 ? (
+                  <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                    {todayData.unmarkedTodayCount} roll call
+                    {todayData.unmarkedTodayCount === 1 ? '' : 's'} due today
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Today&apos;s timetable periods, ungraded submission queue, and at-risk scholars across your subjects.
+              </p>
+            </div>
+
+            {todayData.homeroomClasses.length > 0 ? (
+              <Link
+                href="/teacher/homeroom"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 transition hover:bg-indigo-100"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Open My Homeroom (
+                {todayData.homeroomClasses.some((h) => !h.registerMarkedToday)
+                  ? 'Register Due'
+                  : 'Register Marked'}
+                )
+              </Link>
+            ) : null}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* Today's Lessons */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
+                  Today&apos;s Lessons ({todayData.todayLessons.length})
+                </h3>
+                <Link
+                  href="/teacher/schedule"
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  Full Timetable
+                </Link>
+              </div>
+              {todayData.todayLessons.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-500">
+                  No timetable slots scheduled for today.
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-2">
+                  {todayData.todayLessons.map((lesson) => (
+                    <li
+                      key={lesson.slotId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">
+                            {lesson.startTime}–{lesson.endTime}
+                          </span>
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                            {lesson.courseCode}
+                          </span>
+                          {lesson.isReliefCoverage ? (
+                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              Relief
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 truncate font-medium text-slate-700">
+                          {lesson.courseTitle}
+                          {lesson.schoolClassName ? ` · ${lesson.schoolClassName}` : ''}
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          {lesson.roomCode} ({lesson.building})
+                        </p>
+                      </div>
+                      <Link
+                        href={`/teacher/courses/${lesson.courseId}?tab=attendance`}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                          lesson.attendanceTakenToday
+                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100'
+                            : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100'
+                        }`}
+                      >
+                        <Clock className="h-3 w-3" />
+                        {lesson.attendanceTakenToday ? 'Roll Marked' : 'Take Roll Call'}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Pending Marking Queue */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold tracking-wide text-slate-700 uppercase">
+                  Pending Marking Queue ({todayData.pendingSubmissions.length})
+                </h3>
+              </div>
+              {todayData.pendingSubmissions.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-500">
+                  All submitted work across your active subjects has been graded.
+                </p>
+              ) : (
+                <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
+                  {todayData.pendingSubmissions.slice(0, 8).map((item) => (
+                    <li
+                      key={item.submissionId}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900">
+                          {item.studentName}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-500">
+                          {item.courseCode} · {item.assignmentTitle}
+                          {item.isLate ? ' (Late)' : ''}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/teacher/courses/${item.courseId}`}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                      >
+                        Grade
+                        <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {todayData.atRiskPupils.length > 0 ? (
+            <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-900">
+                <ShieldAlert className="h-4 w-4 text-rose-600" />
+                Scholars Flagged At-Risk ({todayData.atRiskPupils.length})
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {todayData.atRiskPupils.slice(0, 8).map((pupil) => (
+                  <Link
+                    key={`${pupil.courseId}:${pupil.studentId}`}
+                    href={`/teacher/courses/${pupil.courseId}?tab=insights`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-900 hover:bg-rose-50"
+                  >
+                    <span className="font-semibold">{pupil.studentName}</span>
+                    <span className="text-rose-700">
+                      ({pupil.courseCode} ·{' '}
+                      {pupil.effectiveAverage === null
+                        ? 'No marks'
+                        : `${pupil.effectiveAverage.toFixed(0)}%`}
+                      )
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       {/* Summary KPI Strip */}

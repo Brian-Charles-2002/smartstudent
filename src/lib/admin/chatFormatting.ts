@@ -3,7 +3,8 @@ export type InlineSpan =
   | { type: 'bold'; text: string }
   | { type: 'italic'; text: string }
   | { type: 'code'; text: string }
-  | { type: 'admin-link'; text: string; href: string; bold?: boolean };
+  | { type: 'admin-link'; text: string; href: string; bold?: boolean }
+  | { type: 'teacher-link'; text: string; href: string; bold?: boolean };
 
 export interface ChatListItem {
   depth: 0 | 1;
@@ -16,18 +17,23 @@ export type ChatBlock =
   | { type: 'bullet-list'; items: ChatListItem[] }
   | { type: 'numbered-list'; items: ChatListItem[] };
 
-const ADMIN_ROUTE_RE = /^(\/admin(?:\/[a-zA-Z0-9_-]+)*)/;
+const PORTAL_ROUTE_EXACT_RE = /^\/(?:admin|teacher)(?:\/[a-zA-Z0-9_-]+)*$/;
+
+function toPortalLinkSpan(href: string, bold?: boolean): InlineSpan {
+  const type = href.startsWith('/teacher') ? 'teacher-link' : 'admin-link';
+  return { type, text: href, href, ...(bold ? { bold: true } : {}) };
+}
 
 function cleanUnmatchedMarkers(raw: string): string {
   // Remove leftover markdown emphasis/code delimiters without mangling normal prose
   return raw.replace(/\*{1,3}/g, '').replace(/`/g, '');
 }
 
-function pushTextOrAdminLinks(out: InlineSpan[], text: string, bold = false): void {
+function pushTextOrPortalLinks(out: InlineSpan[], text: string, bold = false): void {
   const cleaned = cleanUnmatchedMarkers(text);
   if (!cleaned) return;
 
-  const routeFinder = /\/admin(?:\/[a-zA-Z0-9_-]+)*/g;
+  const routeFinder = /\/(?:admin|teacher)(?:\/[a-zA-Z0-9_-]+)*/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -37,7 +43,7 @@ function pushTextOrAdminLinks(out: InlineSpan[], text: string, bold = false): vo
       out.push(bold ? { type: 'bold', text: slice } : { type: 'text', text: slice });
     }
     const href = match[0];
-    out.push({ type: 'admin-link', text: href, href, ...(bold ? { bold: true } : {}) });
+    out.push(toPortalLinkSpan(href, bold));
     lastIndex = match.index + href.length;
   }
 
@@ -49,19 +55,19 @@ function pushTextOrAdminLinks(out: InlineSpan[], text: string, bold = false): vo
 
 /**
  * Tokenizes bold (`**...**`), italic (`*...*`), inline code (`` `...` ``),
- * and clickable `/admin/...` links while ensuring no raw asterisks or backticks leak.
+ * and clickable `/admin/...` or `/teacher/...` links while ensuring no raw asterisks or backticks leak.
  */
 export function parseInlineSpans(input: string): InlineSpan[] {
   const spans: InlineSpan[] = [];
   let cursor = 0;
 
   while (cursor < input.length) {
-    // 1. Bold wrapped span: **...** (may wrap backticked /admin/... paths)
+    // 1. Bold wrapped span: **...** (may wrap backticked /admin/... or /teacher/... paths)
     if (input.startsWith('**', cursor)) {
       const end = input.indexOf('**', cursor + 2);
       if (end !== -1) {
         const inner = input.slice(cursor + 2, end).replace(/`/g, '');
-        pushTextOrAdminLinks(spans, inner, true);
+        pushTextOrPortalLinks(spans, inner, true);
         cursor = end + 2;
         continue;
       }
@@ -72,13 +78,9 @@ export function parseInlineSpans(input: string): InlineSpan[] {
       const end = input.indexOf('`', cursor + 1);
       if (end !== -1) {
         const inner = cleanUnmatchedMarkers(input.slice(cursor + 1, end));
-        const routeMatch = ADMIN_ROUTE_RE.exec(inner.trim());
-        if (routeMatch && routeMatch[0] === inner.trim()) {
-          spans.push({
-            type: 'admin-link',
-            text: routeMatch[0],
-            href: routeMatch[0],
-          });
+        const trimmed = inner.trim();
+        if (PORTAL_ROUTE_EXACT_RE.test(trimmed)) {
+          spans.push(toPortalLinkSpan(trimmed));
         } else if (inner.length > 0) {
           spans.push({ type: 'code', text: inner });
         }
@@ -98,13 +100,9 @@ export function parseInlineSpans(input: string): InlineSpan[] {
       if (end !== -1 && end > cursor + 1) {
         const inner = cleanUnmatchedMarkers(input.slice(cursor + 1, end));
         if (inner.length > 0) {
-          const routeMatch = ADMIN_ROUTE_RE.exec(inner.trim());
-          if (routeMatch && routeMatch[0] === inner.trim()) {
-            spans.push({
-              type: 'admin-link',
-              text: routeMatch[0],
-              href: routeMatch[0],
-            });
+          const trimmed = inner.trim();
+          if (PORTAL_ROUTE_EXACT_RE.test(trimmed)) {
+            spans.push(toPortalLinkSpan(trimmed));
           } else {
             spans.push({ type: 'italic', text: inner });
           }
@@ -122,7 +120,7 @@ export function parseInlineSpans(input: string): InlineSpan[] {
     if (nextTick !== -1) nextSpecial = Math.min(nextSpecial, nextTick);
 
     const chunk = input.slice(cursor, nextSpecial);
-    pushTextOrAdminLinks(spans, chunk, false);
+    pushTextOrPortalLinks(spans, chunk, false);
     cursor = nextSpecial;
   }
 

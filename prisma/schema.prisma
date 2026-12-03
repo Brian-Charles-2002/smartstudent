@@ -27,9 +27,14 @@ model User {
   aiInsightsCreated         AIInsight[]         @relation("InsightCreator")
   studyCoachMessages        StudyCoachMessage[]
   adminChatMessages         AdminChatMessage[]
+  teacherChatMessages       TeacherChatMessage[]
   auditLogs                 AuditLog[]          @relation("AuditActor")
   homeroomClasses           SchoolClass[]       @relation("ClassTeacher")
   classPlacements           ClassPlacement[]    @relation("StudentPlacements")
+  homeroomAttendanceStudent HomeroomAttendanceRecord[] @relation("HomeroomAttendanceStudent")
+  homeroomAttendanceRecorded HomeroomAttendanceRecord[] @relation("HomeroomAttendanceRecorder")
+  conductNotesStudent       StudentConductNote[] @relation("ConductNoteStudent")
+  conductNotesRecorded      StudentConductNote[] @relation("ConductNoteRecorder")
   studentProfile            StudentProfile?
   announcementsPublished    Announcement[]      @relation("AnnouncementPublisher")
   approvalRequestsSubmitted ApprovalRequest[]   @relation("ApprovalRequester")
@@ -57,6 +62,7 @@ model Term {
   feeTemplates      FeeTemplate[]
   studentInvoices   StudentInvoice[]
   termReportRemarks TermReportRemark[]
+  conductNotes      StudentConductNote[]
 
   @@unique([academicYear, termNumber])
 }
@@ -72,12 +78,14 @@ model SchoolClass {
   capacity       Int      @default(35)
   createdAt      DateTime @default(now())
 
-  term             Term              @relation(fields: [termId], references: [id])
-  classTeacher     User              @relation("ClassTeacher", fields: [classTeacherId], references: [id])
-  subjects         Course[]
-  placements       ClassPlacement[]
-  announcements    Announcement[]
-  transferRequests ApprovalRequest[]
+  term               Term                       @relation(fields: [termId], references: [id])
+  classTeacher       User                       @relation("ClassTeacher", fields: [classTeacherId], references: [id])
+  subjects           Course[]
+  placements         ClassPlacement[]
+  announcements      Announcement[]
+  transferRequests   ApprovalRequest[]
+  homeroomAttendance HomeroomAttendanceRecord[]
+  conductNotes       StudentConductNote[]
 
   @@unique([termId, name])
   @@index([termId, division])
@@ -166,6 +174,7 @@ model Assignment {
   title       String
   description String
   topic       String
+  category    String   @default("HOMEWORK")
   maxScore    Float
   weight      Float
   dueDate     DateTime
@@ -404,6 +413,58 @@ model AdminChatMessage {
   admin User @relation(fields: [adminId], references: [id])
 
   @@index([adminId, createdAt])
+}
+
+model TeacherChatMessage {
+  id        String   @id @default(cuid())
+  teacherId String
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+
+  teacher User @relation(fields: [teacherId], references: [id])
+
+  @@index([teacherId, createdAt])
+}
+
+model HomeroomAttendanceRecord {
+  id            String   @id @default(cuid())
+  schoolClassId String
+  studentId     String
+  date          String
+  status        String
+  note          String?
+  recordedById  String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  schoolClass SchoolClass @relation(fields: [schoolClassId], references: [id])
+  student     User        @relation("HomeroomAttendanceStudent", fields: [studentId], references: [id])
+  recordedBy  User        @relation("HomeroomAttendanceRecorder", fields: [recordedById], references: [id])
+
+  @@unique([schoolClassId, studentId, date])
+  @@index([schoolClassId, date])
+}
+
+model StudentConductNote {
+  id            String   @id @default(cuid())
+  schoolClassId String
+  studentId     String
+  termId        String
+  type          String
+  category      String
+  points        Int      @default(0)
+  note          String
+  recordedById  String
+  createdAt     DateTime @default(now())
+
+  schoolClass SchoolClass @relation(fields: [schoolClassId], references: [id])
+  student     User        @relation("ConductNoteStudent", fields: [studentId], references: [id])
+  term        Term        @relation(fields: [termId], references: [id])
+  recordedBy  User        @relation("ConductNoteRecorder", fields: [recordedById], references: [id])
+
+  @@index([schoolClassId, termId, createdAt])
+  @@index([studentId, termId])
 }
 
 model AuditLog {

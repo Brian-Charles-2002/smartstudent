@@ -9,8 +9,16 @@ export interface OwnedCourseRecord {
   description: string;
   termId: string;
   teacherId: string;
+  schoolClassId: string | null;
   createdAt: Date;
   isReliefCoverage: boolean;
+  schoolClass: {
+    id: string;
+    name: string;
+    level: string;
+    division: string;
+    stream: string;
+  } | null;
   term: {
     id: string;
     name: string;
@@ -49,7 +57,17 @@ export async function requireOwnedCourse(
       description: true,
       termId: true,
       teacherId: true,
+      schoolClassId: true,
       createdAt: true,
+      schoolClass: {
+        select: {
+          id: true,
+          name: true,
+          level: true,
+          division: true,
+          stream: true,
+        },
+      },
       term: {
         select: {
           id: true,

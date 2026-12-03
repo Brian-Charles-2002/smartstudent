@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,27 +13,37 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Table2,
   Users,
 } from 'lucide-react';
 import { AssignmentsTab } from '@/components/teacher/AssignmentsTab';
 import { AttendanceTab } from '@/components/teacher/AttendanceTab';
 import { CourseInsightsTab } from '@/components/teacher/CourseInsightsTab';
+import { MarksheetTab } from '@/components/teacher/MarksheetTab';
 import {
   formatPct,
   formatShortDate,
   type TeacherCourseDetailResponse,
 } from '@/components/teacher/types';
 
-type ClassroomTab = 'assignments' | 'attendance' | 'insights';
+type ClassroomTab = 'assignments' | 'marksheet' | 'attendance' | 'insights';
 
 export default function TeacherCourseWorkspacePage() {
   const params = useParams<{ courseId: string }>();
+  const searchParams = useSearchParams();
   const courseId = typeof params?.courseId === 'string' ? params.courseId : '';
+  const initialTab = searchParams?.get('tab');
 
   const [data, setData] = useState<TeacherCourseDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ClassroomTab>('assignments');
+  const [activeTab, setActiveTab] = useState<ClassroomTab>(
+    initialTab === 'marksheet' ||
+      initialTab === 'attendance' ||
+      initialTab === 'insights'
+      ? initialTab
+      : 'assignments'
+  );
 
   const loadCourse = useCallback(async () => {
     if (!courseId) return;
@@ -298,6 +308,30 @@ export default function TeacherCourseWorkspacePage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'marksheet'}
+          onClick={() => setActiveTab('marksheet')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === 'marksheet'
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <Table2 className="h-4 w-4" />
+          Marksheet
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] ${
+              activeTab === 'marksheet'
+                ? 'bg-indigo-500 text-white'
+                : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {roster.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'attendance'}
           onClick={() => setActiveTab('attendance')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
@@ -350,6 +384,19 @@ export default function TeacherCourseWorkspacePage() {
       {activeTab === 'assignments' ? (
         <AssignmentsTab
           courseId={course.id}
+          isReadOnly={isReadOnly}
+          assignments={assignments}
+          roster={roster}
+          onRefresh={loadCourse}
+        />
+      ) : null}
+
+      {activeTab === 'marksheet' ? (
+        <MarksheetTab
+          courseId={course.id}
+          courseCode={course.code}
+          courseTitle={course.title}
+          schoolClassLevel={course.schoolClass?.level ?? null}
           isReadOnly={isReadOnly}
           assignments={assignments}
           roster={roster}

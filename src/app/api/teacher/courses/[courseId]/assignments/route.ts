@@ -1,31 +1,10 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
 import { writeAuditLog } from '@/lib/audit';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
+import { createAssignmentSchema } from '@/lib/teacher/assignments';
 import { requireOwnedCourse } from '@/lib/teacher/guards';
 import { parseJsonBody } from '@/lib/teacher/helpers';
-
-const createAssignmentSchema = z.object({
-  title: z.string().trim().min(1, 'Assignment title is required').max(160),
-  description: z.string().trim().max(4000).optional().default(''),
-  topic: z.string().trim().min(1, 'Topic is required').max(100),
-  maxScore: z
-    .number()
-    .finite('maxScore must be a finite number')
-    .positive('maxScore must be greater than 0')
-    .max(10000),
-  weight: z
-    .number()
-    .finite('weight must be a finite number')
-    .positive('weight must be greater than 0')
-    .max(100),
-  dueDate: z
-    .string()
-    .trim()
-    .min(1, 'dueDate is required')
-    .refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid dueDate'),
-});
 
 export async function POST(
   req: Request,
@@ -38,7 +17,6 @@ export async function POST(
 
     const rawBody = await parseJsonBody(req);
     const parsed = createAssignmentSchema.parse(rawBody);
-    const dueDate = new Date(parsed.dueDate);
 
     const assignment = await prisma.assignment.create({
       data: {
@@ -46,9 +24,10 @@ export async function POST(
         title: parsed.title,
         description: parsed.description,
         topic: parsed.topic,
+        category: parsed.category,
         maxScore: parsed.maxScore,
         weight: parsed.weight,
-        dueDate,
+        dueDate: parsed.dueDate,
         createdById: teacher.id,
       },
     });
@@ -62,6 +41,7 @@ export async function POST(
         courseId,
         title: assignment.title,
         topic: assignment.topic,
+        category: assignment.category,
         maxScore: assignment.maxScore,
         weight: assignment.weight,
         dueDate: assignment.dueDate.toISOString(),

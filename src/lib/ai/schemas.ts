@@ -98,3 +98,14 @@ export const AnnouncementDraftSchema = z.object({
 });
 
 export type AnnouncementDraft = z.infer<typeof AnnouncementDraftSchema>;
+
+/**
+ * Structured output schema for AI-assisted homeroom Class Teacher termly remark drafts.
+ */
+export const ClassTeacherRemarkDraftSchema = z.object({
+  remark: z.string().min(1),
+  highlights: z.array(z.string()),
+  nextSteps: z.array(z.string()),
+});
+
+export type ClassTeacherRemarkDraft = z.infer<typeof ClassTeacherRemarkDraftSchema>;

@@ -441,6 +441,39 @@ function ReportCardContent() {
           )}
         </section>
 
+        {/* Conduct & Pastoral Overview (when recorded by Class Teacher) */}
+        {reportCard.recentConductNotes && reportCard.recentConductNotes.length > 0 ? (
+          <section className="mt-6 rounded-xl border border-slate-200 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold tracking-wide text-slate-600 uppercase">
+                Conduct &amp; Pastoral Summary
+              </h3>
+              <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                  Merits: {reportCard.conductSummary.meritCount}
+                </span>
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
+                  Demerits: {reportCard.conductSummary.demeritCount}
+                </span>
+                <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">
+                  Pastoral: {reportCard.conductSummary.pastoralCount}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-800">
+                  Net Points: {reportCard.conductSummary.totalPoints}
+                </span>
+              </div>
+            </div>
+            <ul className="mt-2.5 space-y-1 text-xs text-slate-700">
+              {reportCard.recentConductNotes.map((note) => (
+                <li key={note.id}>
+                  <span className="font-semibold text-slate-900">{note.type}:</span>{' '}
+                  {note.note}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {/* Remarks Section */}
         <section className="mt-6 space-y-2">
           <div className="grid gap-4 md:grid-cols-2">

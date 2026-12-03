@@ -92,6 +92,21 @@ export interface TermReportCard {
     updatedAt: string | null;
     updatedByName: string | null;
   };
+  conductSummary: {
+    meritCount: number;
+    demeritCount: number;
+    pastoralCount: number;
+    totalPoints: number;
+  };
+  recentConductNotes: Array<{
+    id: string;
+    type: string;
+    category: string;
+    points: number;
+    note: string;
+    recordedByName: string;
+    createdAt: string;
+  }>;
 }
 
 interface AssignmentEvalInput {
@@ -431,7 +446,7 @@ async function buildTermReportCardInternal(
     );
   }
 
-  const [placement, enrollments, remark] = await Promise.all([
+  const [placement, enrollments, remark, conductNotes] = await Promise.all([
     prisma.classPlacement.findUnique({
       where: {
         studentId_termId: { studentId: student.id, termId: term.id },
@@ -507,6 +522,22 @@ async function buildTermReportCardInternal(
         updatedBy: {
           select: { name: true },
         },
+      },
+    }),
+    prisma.studentConductNote.findMany({
+      where: {
+        studentId: student.id,
+        termId: term.id,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        type: true,
+        category: true,
+        points: true,
+        note: true,
+        createdAt: true,
+        recordedBy: { select: { name: true } },
       },
     }),
   ]);
@@ -650,6 +681,25 @@ async function buildTermReportCardInternal(
       updatedAt: remark?.updatedAt.toISOString() ?? null,
       updatedByName: remark?.updatedBy.name ?? null,
     },
+    conductSummary: conductNotes.reduce(
+      (acc, n) => {
+        if (n.type === 'MERIT') acc.meritCount += 1;
+        else if (n.type === 'DEMERIT') acc.demeritCount += 1;
+        else acc.pastoralCount += 1;
+        acc.totalPoints += n.points;
+        return acc;
+      },
+      { meritCount: 0, demeritCount: 0, pastoralCount: 0, totalPoints: 0 }
+    ),
+    recentConductNotes: conductNotes.slice(0, 5).map((n) => ({
+      id: n.id,
+      type: n.type,
+      category: n.category,
+      points: n.points,
+      note: n.note,
+      recordedByName: n.recordedBy.name,
+      createdAt: n.createdAt.toISOString(),
+    })),
   };
 }
 

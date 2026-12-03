@@ -97,4 +97,27 @@ describe('Admin Chat Rich Text Formatting', () => {
       });
     }
   });
+
+  it('parses /teacher/... routes as clickable teacher-link spans without raw asterisks or backticks', () => {
+    const input = 'Open **`/teacher/homeroom`** or `/teacher/courses/abc`';
+    const spans = parseInlineSpans(input);
+
+    expect(flattenBlockText(spans)).not.toContain('*');
+    expect(flattenBlockText(spans)).not.toContain('`');
+
+    const teacherLinks = spans.filter((s) => s.type === 'teacher-link');
+    expect(teacherLinks).toEqual([
+      {
+        type: 'teacher-link',
+        text: '/teacher/homeroom',
+        href: '/teacher/homeroom',
+        bold: true,
+      },
+      {
+        type: 'teacher-link',
+        text: '/teacher/courses/abc',
+        href: '/teacher/courses/abc',
+      },
+    ]);
+  });
 });
