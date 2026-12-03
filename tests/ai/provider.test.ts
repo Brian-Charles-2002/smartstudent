@@ -261,6 +261,141 @@ describe('AIProvider layer', () => {
         userMessage: 'Hello',
       })
     ).rejects.toBeInstanceOf(AIProviderError);
+    expect(fakeGemini.models.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries transient 503 errors on primary Gemini model, falls back to gemini-2.5-flash-lite, and unwraps nested error JSON', async () => {
+    const nested503Error = new Error(
+      JSON.stringify({
+        error: {
+          message: JSON.stringify({
+            error: {
+              code: 503,
+              message:
+                'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.',
+              status: 'UNAVAILABLE',
+            },
+          }),
+          code: 503,
+          status: 'Service Unavailable',
+        },
+      })
+    );
+
+    // 1. Retries transient 503 once on primary model and succeeds
+    const retryMock = {
+      models: {
+        generateContent: vi
+          .fn()
+          .mockRejectedValueOnce(nested503Error)
+          .mockResolvedValueOnce({ text: 'Recovered on retry' }),
+      },
+    };
+    const retryProvider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
+      { gemini: retryMock as never, retryDelayMs: 0 }
+    );
+    expect(
+      await retryProvider.generateChatResponse({
+        systemPrompt: 'Admin',
+        history: [],
+        userMessage: 'Status',
+        fastMode: true,
+      })
+    ).toBe('Recovered on retry');
+    expect(retryMock.models.generateContent).toHaveBeenCalledTimes(2);
+    expect(retryMock.models.generateContent).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ model: 'gemini-2.5-flash' })
+    );
+
+    // 2. Falls back to gemini-2.5-flash-lite after two 503s on primary (chat & stream)
+    async function* fallbackStreamChunks() {
+      yield { text: 'Streamed via Lite' };
+    }
+    const fallbackMock = {
+      models: {
+        generateContent: vi
+          .fn()
+          .mockRejectedValueOnce(nested503Error)
+          .mockRejectedValueOnce(nested503Error)
+          .mockResolvedValueOnce({ text: 'Fallback reply' }),
+        generateContentStream: vi
+          .fn()
+          .mockRejectedValueOnce(nested503Error)
+          .mockRejectedValueOnce(nested503Error)
+          .mockResolvedValueOnce(fallbackStreamChunks()),
+      },
+    };
+    const fallbackProvider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
+      { gemini: fallbackMock as never, retryDelayMs: 0 }
+    );
+    expect(
+      await fallbackProvider.generateChatResponse({
+        systemPrompt: 'Admin',
+        history: [],
+        userMessage: 'Fees',
+        fastMode: true,
+      })
+    ).toBe('Fallback reply');
+    expect(fallbackMock.models.generateContent).toHaveBeenCalledTimes(3);
+    expect(fallbackMock.models.generateContent).toHaveBeenNthCalledWith(3, {
+      model: 'gemini-2.5-flash-lite',
+      contents: [{ role: 'user', parts: [{ text: 'Fees' }] }],
+      config: {
+        systemInstruction: 'Admin',
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    });
+
+    const streamed: string[] = [];
+    for await (const chunk of fallbackProvider.generateChatStream!({
+      systemPrompt: 'Admin',
+      history: [],
+      userMessage: 'Stream fees',
+      fastMode: true,
+    })) {
+      streamed.push(chunk);
+    }
+    expect(streamed).toEqual(['Streamed via Lite']);
+    expect(fallbackMock.models.generateContentStream).toHaveBeenCalledTimes(3);
+    expect(fallbackMock.models.generateContentStream).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ model: 'gemini-2.5-flash-lite' })
+    );
+
+    // 3. Unwraps nested 503 JSON cleanly when all attempts fail
+    const allFailMock = {
+      models: {
+        generateContent: vi.fn().mockRejectedValue(nested503Error),
+      },
+    };
+    const allFailProvider = createAIProvider(
+      { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
+      { gemini: allFailMock as never, retryDelayMs: 0 }
+    );
+    await expect(
+      allFailProvider.generateChatResponse({
+        systemPrompt: 'Admin',
+        history: [],
+        userMessage: 'Status',
+      })
+    ).rejects.toMatchObject({
+      status: 502,
+      code: 'AI_PROVIDER_ERROR',
+      message: expect.stringMatching(/503 UNAVAILABLE — This model is currently experiencing high demand/),
+    });
+    expect(allFailMock.models.generateContent).toHaveBeenCalledTimes(3);
+    try {
+      await allFailProvider.generateChatResponse({
+        systemPrompt: 'Admin',
+        history: [],
+        userMessage: 'Status',
+      });
+    } catch (err: unknown) {
+      expect((err as Error).message).not.toContain('{"error":');
+    }
   });
 
   it('stripJsonFences handles fenced and unfenced JSON cleanly', () => {
