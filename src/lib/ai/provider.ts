@@ -35,8 +35,10 @@ export interface AIProviderEnv {
   AI_PROVIDER?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  GEMINI_FALLBACK_MODELS?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  OPENAI_FALLBACK_MODELS?: string;
   [key: string]: string | undefined;
 }
 
@@ -50,8 +52,11 @@ const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const DEFAULT_RETRY_DELAY_MS = 350;
 const TRANSIENT_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+const MODEL_NOT_FOUND_STATUS_CODES = new Set([404]);
 const TRANSIENT_MESSAGE_RE =
   /\b(429|503|UNAVAILABLE|RESOURCE_EXHAUSTED|Service Unavailable|high demand|overloaded|rate limit|temporarily unavailable)\b/i;
+const MODEL_NOT_FOUND_MESSAGE_RE =
+  /\b(404|NOT_FOUND|not found|not supported for generateContent)\b/i;
 
 function nonEmpty(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -144,25 +149,85 @@ function extractReadableErrorMessage(err: unknown): string {
   return normalized || 'Unknown upstream error';
 }
 
-function isTransientProviderError(err: unknown): boolean {
-  if (err instanceof AIProviderError || err instanceof AIConfigError) {
-    return false;
-  }
-
+function hasErrorStatus(err: unknown, statuses: ReadonlySet<number>): boolean {
   if (typeof err === 'object' && err !== null) {
     const record = err as { status?: unknown; code?: unknown; statusCode?: unknown };
     for (const candidate of [record.status, record.code, record.statusCode]) {
       const numeric = Number(candidate);
-      if (Number.isInteger(numeric) && TRANSIENT_STATUS_CODES.has(numeric)) {
+      if (Number.isInteger(numeric) && statuses.has(numeric)) {
         return true;
       }
     }
   }
+  return false;
+}
 
+function isTransientProviderError(err: unknown): boolean {
+  if (err instanceof AIProviderError || err instanceof AIConfigError) {
+    return false;
+  }
+  if (hasErrorStatus(err, TRANSIENT_STATUS_CODES)) {
+    return true;
+  }
   return TRANSIENT_MESSAGE_RE.test(extractReadableErrorMessage(err));
 }
 
-function getGeminiFallbackModels(primaryModel: string): string[] {
+function isModelNotFoundError(err: unknown): boolean {
+  if (err instanceof AIProviderError || err instanceof AIConfigError) {
+    return false;
+  }
+  if (hasErrorStatus(err, MODEL_NOT_FOUND_STATUS_CODES)) {
+    return true;
+  }
+  return MODEL_NOT_FOUND_MESSAGE_RE.test(extractReadableErrorMessage(err));
+}
+
+function parseFallbackModels(
+  raw: string | undefined,
+  primaryModel: string
+): string[] {
+  if (!raw) {
+    return [];
+  }
+  const primaryLower = primaryModel.trim().toLowerCase();
+  const seen = new Set<string>([primaryLower]);
+  const parsed: string[] = [];
+
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    parsed.push(trimmed);
+  }
+
+  return parsed;
+}
+
+function excludePrimary(candidates: string[], primaryModel: string): string[] {
+  const primaryLower = primaryModel.trim().toLowerCase();
+  const seen = new Set<string>([primaryLower]);
+  const out: string[] = [];
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(candidate);
+  }
+  return out;
+}
+
+function getGeminiFallbackModels(
+  primaryModel: string,
+  configuredFallbacks?: string
+): string[] {
+  const explicit = parseFallbackModels(configuredFallbacks, primaryModel);
+  if (explicit.length > 0) {
+    return explicit;
+  }
+
   const normalized = primaryModel.trim().toLowerCase();
   if (normalized === 'gemini-2.5-flash') {
     return ['gemini-2.5-flash-lite'];
@@ -171,12 +236,57 @@ function getGeminiFallbackModels(primaryModel: string): string[] {
     return ['gemini-2.5-flash'];
   }
   if (normalized === 'gemini-2.5-pro') {
-    return ['gemini-2.5-flash'];
-  }
-  if (normalized.startsWith('gemini-3-')) {
     return ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   }
+  if (normalized.startsWith('gemini-4-')) {
+    return excludePrimary(
+      [
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+      ],
+      primaryModel
+    );
+  }
+  if (normalized.startsWith('gemini-3')) {
+    return excludePrimary(
+      ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+      primaryModel
+    );
+  }
+  return excludePrimary(
+    ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+    primaryModel
+  );
+}
+
+function getOpenAIFallbackModels(
+  primaryModel: string,
+  configuredFallbacks?: string
+): string[] {
+  const explicit = parseFallbackModels(configuredFallbacks, primaryModel);
+  if (explicit.length > 0) {
+    return explicit;
+  }
+  if (primaryModel.trim().toLowerCase() !== DEFAULT_OPENAI_MODEL) {
+    return [DEFAULT_OPENAI_MODEL];
+  }
   return [];
+}
+
+function shouldTryNextModelAttempt(
+  err: unknown,
+  currentModel: string,
+  nextModel: string | undefined
+): boolean {
+  if (!nextModel) {
+    return false;
+  }
+  if (isTransientProviderError(err)) {
+    return true;
+  }
+  return currentModel !== nextModel && isModelNotFoundError(err);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -193,14 +303,16 @@ async function runWithModelAttempts<T>(params: {
   let lastError: unknown;
 
   for (let i = 0; i < models.length; i += 1) {
-    if (i > 0) {
+    if (i > 0 && models[i] === models[i - 1]) {
       await sleep(retryDelayMs);
+    } else if (i > 0) {
+      await sleep(Math.min(retryDelayMs, 100));
     }
     try {
       return await operation(models[i]);
     } catch (err) {
       lastError = err;
-      if (i >= models.length - 1 || !isTransientProviderError(err)) {
+      if (!shouldTryNextModelAttempt(err, models[i], models[i + 1])) {
         throw err;
       }
     }
@@ -250,15 +362,57 @@ function buildGeminiChatContents(history: ChatHistoryTurn[], userMessage: string
   ];
 }
 
+async function* runStreamWithModelAttempts<TChunk>(params: {
+  models: string[];
+  retryDelayMs: number;
+  providerLabel: string;
+  openStream: (candidateModel: string) => Promise<AsyncIterable<TChunk>>;
+  extractText: (chunk: TChunk) => string | undefined;
+}): AsyncIterable<string> {
+  const { models, retryDelayMs, providerLabel, openStream, extractText } = params;
+  try {
+    for (let i = 0; i < models.length; i += 1) {
+      if (i > 0 && models[i] === models[i - 1]) {
+        await sleep(retryDelayMs);
+      } else if (i > 0) {
+        await sleep(Math.min(retryDelayMs, 100));
+      }
+      const candidateModel = models[i];
+      let yieldedAny = false;
+      try {
+        const stream = await openStream(candidateModel);
+        for await (const chunk of stream) {
+          const piece = extractText(chunk);
+          if (piece && piece.length > 0) {
+            yieldedAny = true;
+            yield piece;
+          }
+        }
+        if (!yieldedAny) {
+          throw new AIProviderError(`${providerLabel} returned an empty chat stream.`);
+        }
+        return;
+      } catch (err) {
+        if (yieldedAny || !shouldTryNextModelAttempt(err, models[i], models[i + 1])) {
+          throw err;
+        }
+      }
+    }
+  } catch (err) {
+    throw wrapProviderCallError(err, providerLabel);
+  }
+}
+
 function createGeminiProvider(
   client: GoogleGenAI,
   modelName: string,
-  retryDelayMs: number
+  retryDelayMs: number,
+  configuredFallbacks?: string
 ): AIProvider {
   const attemptModels = [
     modelName,
     modelName,
-    ...getGeminiFallbackModels(modelName),
+    ...getGeminiFallbackModels(modelName, configuredFallbacks),
   ];
 
   return {
@@ -324,67 +478,65 @@ function createGeminiProvider(
         throw wrapProviderCallError(err, 'Gemini');
       }
     },
-    async *generateChatStream({
+    generateChatStream({
       systemPrompt,
       history,
       userMessage,
       fastMode,
     }: ChatResponseParams): AsyncIterable<string> {
-      try {
-        for (let i = 0; i < attemptModels.length; i += 1) {
-          if (i > 0) {
-            await sleep(retryDelayMs);
-          }
-          const candidateModel = attemptModels[i];
+      return runStreamWithModelAttempts({
+        models: attemptModels,
+        retryDelayMs,
+        providerLabel: 'Gemini',
+        openStream: async (candidateModel) => {
           const thinkingConfig = buildGeminiThinkingConfig(
             candidateModel,
             fastMode
           );
-          let yieldedAny = false;
-          try {
-            const stream = await client.models.generateContentStream({
-              model: candidateModel,
-              contents: buildGeminiChatContents(history, userMessage),
-              config: {
-                systemInstruction: systemPrompt,
-                ...(thinkingConfig ? { thinkingConfig } : {}),
-              },
-            });
-
-            for await (const chunk of stream) {
-              const piece = chunk.text;
-              if (piece && piece.length > 0) {
-                yieldedAny = true;
-                yield piece;
-              }
-            }
-            if (!yieldedAny) {
-              throw new AIProviderError('Gemini returned an empty chat stream.');
-            }
-            return;
-          } catch (err) {
-            if (
-              yieldedAny ||
-              i >= attemptModels.length - 1 ||
-              !isTransientProviderError(err)
-            ) {
-              throw err;
-            }
-          }
-        }
-      } catch (err) {
-        throw wrapProviderCallError(err, 'Gemini');
-      }
+          return client.models.generateContentStream({
+            model: candidateModel,
+            contents: buildGeminiChatContents(history, userMessage),
+            config: {
+              systemInstruction: systemPrompt,
+              ...(thinkingConfig ? { thinkingConfig } : {}),
+            },
+          });
+        },
+        extractText: (chunk) => chunk.text,
+      });
     },
   };
+}
+
+function buildOpenAIChatMessages(
+  systemPrompt: string,
+  history: ChatHistoryTurn[],
+  userMessage: string
+) {
+  return [
+    { role: 'system' as const, content: systemPrompt },
+    ...history.map((turn) => ({
+      role:
+        turn.role === 'ASSISTANT'
+          ? ('assistant' as const)
+          : ('user' as const),
+      content: turn.content,
+    })),
+    { role: 'user' as const, content: userMessage },
+  ];
 }
 
 function createOpenAIProvider(
   client: OpenAI,
   modelName: string,
-  retryDelayMs: number
+  retryDelayMs: number,
+  configuredFallbacks?: string
 ): AIProvider {
-  const attemptModels = [modelName, modelName];
+  const attemptModels = [
+    modelName,
+    modelName,
+    ...getOpenAIFallbackModels(modelName, configuredFallbacks),
+  ];
 
   return {
     providerName: 'openai',
@@ -427,17 +579,7 @@ function createOpenAIProvider(
           operation: async (candidateModel) => {
             const completion = await client.chat.completions.create({
               model: candidateModel,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                ...history.map((turn) => ({
-                  role:
-                    turn.role === 'ASSISTANT'
-                      ? ('assistant' as const)
-                      : ('user' as const),
-                  content: turn.content,
-                })),
-                { role: 'user', content: userMessage },
-              ],
+              messages: buildOpenAIChatMessages(systemPrompt, history, userMessage),
             });
             const text = completion.choices[0]?.message?.content?.trim();
             if (!text) {
@@ -450,59 +592,23 @@ function createOpenAIProvider(
         throw wrapProviderCallError(err, 'OpenAI');
       }
     },
-    async *generateChatStream({
+    generateChatStream({
       systemPrompt,
       history,
       userMessage,
     }: ChatResponseParams): AsyncIterable<string> {
-      try {
-        for (let i = 0; i < attemptModels.length; i += 1) {
-          if (i > 0) {
-            await sleep(retryDelayMs);
-          }
-          const candidateModel = attemptModels[i];
-          let yieldedAny = false;
-          try {
-            const stream = await client.chat.completions.create({
-              model: candidateModel,
-              stream: true,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                ...history.map((turn) => ({
-                  role:
-                    turn.role === 'ASSISTANT'
-                      ? ('assistant' as const)
-                      : ('user' as const),
-                  content: turn.content,
-                })),
-                { role: 'user', content: userMessage },
-              ],
-            });
-
-            for await (const chunk of stream) {
-              const delta = chunk.choices[0]?.delta?.content;
-              if (delta && delta.length > 0) {
-                yieldedAny = true;
-                yield delta;
-              }
-            }
-            if (!yieldedAny) {
-              throw new AIProviderError('OpenAI returned an empty chat stream.');
-            }
-            return;
-          } catch (err) {
-            if (
-              yieldedAny ||
-              i >= attemptModels.length - 1 ||
-              !isTransientProviderError(err)
-            ) {
-              throw err;
-            }
-          }
-        }
-      } catch (err) {
-        throw wrapProviderCallError(err, 'OpenAI');
-      }
+      return runStreamWithModelAttempts({
+        models: attemptModels,
+        retryDelayMs,
+        providerLabel: 'OpenAI',
+        openStream: (candidateModel) =>
+          client.chat.completions.create({
+            model: candidateModel,
+            stream: true,
+            messages: buildOpenAIChatMessages(systemPrompt, history, userMessage),
+          }),
+        extractText: (chunk) => chunk.choices[0]?.delta?.content ?? undefined,
+      });
     },
   };
 }
@@ -563,12 +669,22 @@ export function createAIProvider(
   if (provider === 'gemini') {
     const modelName = nonEmpty(env.GEMINI_MODEL) ?? DEFAULT_GEMINI_MODEL;
     const client = clients?.gemini ?? new GoogleGenAI({ apiKey });
-    return createGeminiProvider(client, modelName, retryDelayMs);
+    return createGeminiProvider(
+      client,
+      modelName,
+      retryDelayMs,
+      env.GEMINI_FALLBACK_MODELS
+    );
   }
 
   const modelName = nonEmpty(env.OPENAI_MODEL) ?? DEFAULT_OPENAI_MODEL;
   const client = clients?.openai ?? new OpenAI({ apiKey });
-  return createOpenAIProvider(client, modelName, retryDelayMs);
+  return createOpenAIProvider(
+    client,
+    modelName,
+    retryDelayMs,
+    env.OPENAI_FALLBACK_MODELS
+  );
 }
 
 /**

@@ -398,6 +398,141 @@ describe('AIProvider layer', () => {
     }
   });
 
+  it('automatically falls back from gemini-4-hydrogen on 503 and skips 404 intermediate fallbacks', async () => {
+    const err503 = Object.assign(new Error('503 UNAVAILABLE — high demand'), { status: 503 });
+    const err404 = Object.assign(new Error('404 NOT_FOUND — model unavailable'), { status: 404 });
+
+    const mockGemini = {
+      models: {
+        generateContent: vi
+          .fn()
+          .mockRejectedValueOnce(err503) // attempt 1: gemini-4-hydrogen
+          .mockRejectedValueOnce(err503) // attempt 2: gemini-4-hydrogen retry
+          .mockRejectedValueOnce(err503) // attempt 3: gemini-3.8-flash (503)
+          .mockRejectedValueOnce(err404) // attempt 4: gemini-3.5-flash-lite (404)
+          .mockResolvedValueOnce({ text: 'Recovered on Gemini 2.5 Flash' }), // attempt 5: gemini-2.5-flash
+      },
+    };
+
+    const provider = createAIProvider(
+      {
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        GEMINI_MODEL: 'gemini-4-hydrogen',
+      },
+      { gemini: mockGemini as never, retryDelayMs: 0 }
+    );
+
+    const reply = await provider.generateChatResponse({
+      systemPrompt: 'Admin',
+      history: [],
+      userMessage: 'Today summary',
+      fastMode: true,
+    });
+
+    expect(reply).toBe('Recovered on Gemini 2.5 Flash');
+    expect(mockGemini.models.generateContent.mock.calls.map((c) => c[0].model)).toEqual([
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-2.5-flash',
+    ]);
+  });
+
+  it('respects custom GEMINI_FALLBACK_MODELS and OPENAI_FALLBACK_MODELS env overrides', async () => {
+    const err503 = Object.assign(new Error('503 UNAVAILABLE'), { status: 503 });
+
+    async function* streamChunks() {
+      yield { text: 'Streamed fallback' };
+    }
+    const mockGemini = {
+      models: {
+        generateContent: vi
+          .fn()
+          .mockRejectedValueOnce(err503)
+          .mockRejectedValueOnce(err503)
+          .mockResolvedValueOnce({ text: 'Custom Gemini fallback' }),
+        generateContentStream: vi
+          .fn()
+          .mockRejectedValueOnce(err503)
+          .mockRejectedValueOnce(err503)
+          .mockResolvedValueOnce(streamChunks()),
+      },
+    };
+
+    const geminiProvider = createAIProvider(
+      {
+        AI_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'test-key',
+        GEMINI_MODEL: 'gemini-4-hydrogen',
+        GEMINI_FALLBACK_MODELS: 'gemini-4-hydrogen, gemini-2.5-flash, gemini-2.5-flash-lite, gemini-2.5-flash',
+      },
+      { gemini: mockGemini as never, retryDelayMs: 0 }
+    );
+
+    expect(
+      await geminiProvider.generateChatResponse({
+        systemPrompt: 'Teacher',
+        history: [],
+        userMessage: 'Help',
+      })
+    ).toBe('Custom Gemini fallback');
+    expect(mockGemini.models.generateContent.mock.calls.map((c) => c[0].model)).toEqual([
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
+    ]);
+
+    const streamed: string[] = [];
+    for await (const chunk of geminiProvider.generateChatStream!({
+      systemPrompt: 'Teacher',
+      history: [],
+      userMessage: 'Help',
+    })) {
+      streamed.push(chunk);
+    }
+    expect(streamed).toEqual(['Streamed fallback']);
+    expect(mockGemini.models.generateContentStream.mock.calls.map((c) => c[0].model)).toEqual([
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen',
+      'gemini-2.5-flash',
+    ]);
+
+    const mockOpenAI = {
+      chat: {
+        completions: {
+          create: vi
+            .fn()
+            .mockRejectedValueOnce(Object.assign(new Error('429 rate limit'), { status: 429 }))
+            .mockRejectedValueOnce(Object.assign(new Error('429 rate limit'), { status: 429 }))
+            .mockResolvedValueOnce({ choices: [{ message: { content: 'OpenAI fallback ok' } }] }),
+        },
+      },
+    };
+    const openaiProvider = createAIProvider(
+      {
+        AI_PROVIDER: 'openai',
+        OPENAI_API_KEY: 'test-key',
+        OPENAI_MODEL: 'gpt-4o-mini',
+        OPENAI_FALLBACK_MODELS: 'gpt-4o',
+      },
+      { openai: mockOpenAI as never, retryDelayMs: 0 }
+    );
+    expect(
+      await openaiProvider.generateChatResponse({
+        systemPrompt: 'Teacher',
+        history: [],
+        userMessage: 'Help',
+      })
+    ).toBe('OpenAI fallback ok');
+    expect(mockOpenAI.chat.completions.create.mock.calls.map((c) => c[0].model)).toEqual([
+      'gpt-4o-mini',
+      'gpt-4o-mini',
+      'gpt-4o',
+    ]);
+  });
+
   it('stripJsonFences handles fenced and unfenced JSON cleanly', () => {
     expect(stripJsonFences('  ```json\r\n{"a":1}\r\n```  ')).toBe('{"a":1}');
     expect(stripJsonFences('```\n{"a":1}\n```')).toBe('{"a":1}');
