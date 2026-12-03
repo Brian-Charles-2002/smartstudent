@@ -120,4 +120,27 @@ describe('Admin Chat Rich Text Formatting', () => {
       },
     ]);
   });
+
+  it('parses /student/... routes as clickable student-link spans without raw asterisks or backticks', () => {
+    const input = 'Check **`/student/assignments`** or `/student/report-card`';
+    const spans = parseInlineSpans(input);
+
+    expect(flattenBlockText(spans)).not.toContain('*');
+    expect(flattenBlockText(spans)).not.toContain('`');
+
+    const studentLinks = spans.filter((s) => s.type === 'student-link');
+    expect(studentLinks).toEqual([
+      {
+        type: 'student-link',
+        text: '/student/assignments',
+        href: '/student/assignments',
+        bold: true,
+      },
+      {
+        type: 'student-link',
+        text: '/student/report-card',
+        href: '/student/report-card',
+      },
+    ]);
+  });
 });

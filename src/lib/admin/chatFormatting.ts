@@ -4,7 +4,8 @@ export type InlineSpan =
   | { type: 'italic'; text: string }
   | { type: 'code'; text: string }
   | { type: 'admin-link'; text: string; href: string; bold?: boolean }
-  | { type: 'teacher-link'; text: string; href: string; bold?: boolean };
+  | { type: 'teacher-link'; text: string; href: string; bold?: boolean }
+  | { type: 'student-link'; text: string; href: string; bold?: boolean };
 
 export interface ChatListItem {
   depth: 0 | 1;
@@ -17,10 +18,14 @@ export type ChatBlock =
   | { type: 'bullet-list'; items: ChatListItem[] }
   | { type: 'numbered-list'; items: ChatListItem[] };
 
-const PORTAL_ROUTE_EXACT_RE = /^\/(?:admin|teacher)(?:\/[a-zA-Z0-9_-]+)*$/;
+const PORTAL_ROUTE_EXACT_RE = /^\/(?:admin|teacher|student)(?:\/[a-zA-Z0-9_-]+)*$/;
 
 function toPortalLinkSpan(href: string, bold?: boolean): InlineSpan {
-  const type = href.startsWith('/teacher') ? 'teacher-link' : 'admin-link';
+  const type = href.startsWith('/teacher')
+    ? 'teacher-link'
+    : href.startsWith('/student')
+      ? 'student-link'
+      : 'admin-link';
   return { type, text: href, href, ...(bold ? { bold: true } : {}) };
 }
 
@@ -33,7 +38,7 @@ function pushTextOrPortalLinks(out: InlineSpan[], text: string, bold = false): v
   const cleaned = cleanUnmatchedMarkers(text);
   if (!cleaned) return;
 
-  const routeFinder = /\/(?:admin|teacher)(?:\/[a-zA-Z0-9_-]+)*/g;
+  const routeFinder = /\/(?:admin|teacher|student)(?:\/[a-zA-Z0-9_-]+)*/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 

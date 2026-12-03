@@ -11,8 +11,10 @@ import {
   Clock,
   FileText,
   GraduationCap,
+  Printer,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
@@ -29,6 +31,10 @@ import {
   AnnouncementsBanner,
   type AnnouncementNotice,
 } from '@/components/AnnouncementsBanner';
+import {
+  ParentDigestModal,
+  type StudentTodayPayload,
+} from '@/components/student/ParentDigestModal';
 import type { TermReportCard } from '@/lib/admin/transcripts';
 import type {
   RiskLevel,
@@ -127,6 +133,8 @@ export default function StudentDashboardPage() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementNotice[]>([]);
   const [reportCard, setReportCard] = useState<TermReportCard | null>(null);
+  const [todayData, setTodayData] = useState<StudentTodayPayload | null>(null);
+  const [showParentDigest, setShowParentDigest] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [chartsMounted, setChartsMounted] = useState(false);
@@ -139,11 +147,13 @@ export default function StudentDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [dashboardRes, announcementsRes, reportCardRes] = await Promise.all([
-        fetch('/api/student/dashboard', { cache: 'no-store' }),
-        fetch('/api/student/announcements', { cache: 'no-store' }),
-        fetch('/api/student/report-card', { cache: 'no-store' }),
-      ]);
+      const [dashboardRes, announcementsRes, reportCardRes, todayRes] =
+        await Promise.all([
+          fetch('/api/student/dashboard', { cache: 'no-store' }),
+          fetch('/api/student/announcements', { cache: 'no-store' }),
+          fetch('/api/student/report-card', { cache: 'no-store' }),
+          fetch('/api/student/today', { cache: 'no-store' }),
+        ]);
 
       const json = (await dashboardRes.json().catch(() => ({}))) as DashboardResponse & {
         error?: string;
@@ -167,6 +177,11 @@ export default function StudentDashboardPage() {
         setReportCard(reportJson.reportCard);
       } else {
         setReportCard(null);
+      }
+
+      if (todayRes.ok) {
+        const todayJson = (await todayRes.json().catch(() => null)) as StudentTodayPayload | null;
+        setTodayData(todayJson);
       }
 
       setData({
@@ -280,6 +295,30 @@ export default function StudentDashboardPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Link
+            href="/student/assignments"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Homework
+          </Link>
+          <Link
+            href="/student/report-card"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Report Cards
+          </Link>
+          {todayData ? (
+            <button
+              type="button"
+              onClick={() => setShowParentDigest(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Parent Digest
+            </button>
+          ) : null}
+          <Link
             href="/student/coach"
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
           >
@@ -303,6 +342,138 @@ export default function StudentDashboardPage() {
         announcements={announcements}
         heading="School & Class Notices"
       />
+
+      {/* My School Day Strip */}
+      {todayData ? (
+        <section className="grid gap-4 lg:grid-cols-3">
+          {/* Today's Lessons */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-indigo-600" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  My School Day · Today&apos;s Lessons
+                </h2>
+              </div>
+              <Link
+                href="/student/schedule"
+                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+              >
+                Full Timetable →
+              </Link>
+            </div>
+
+            {todayData.todayLessons.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-xs text-slate-500">
+                No timetable periods scheduled for today ({todayData.todayDate}).
+              </p>
+            ) : (
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                {todayData.todayLessons.map((lesson) => (
+                  <Link
+                    key={lesson.slotId}
+                    href={`/student/courses/${lesson.courseId}`}
+                    className={`rounded-xl border p-3 transition ${
+                      lesson.isNext
+                        ? 'border-indigo-300 bg-indigo-50/50 hover:bg-indigo-50'
+                        : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-slate-800">
+                        {lesson.startTime} – {lesson.endTime}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {lesson.isNext ? (
+                          <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                            Next Period
+                          </span>
+                        ) : null}
+                        {lesson.reliefTeacherName ? (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            Relief
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-xs font-semibold text-slate-900">
+                      {lesson.courseCode} · {lesson.courseTitle}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-600">
+                      Room {lesson.roomCode} ({lesson.building}) ·{' '}
+                      {lesson.reliefTeacherName
+                        ? `Relief: ${lesson.reliefTeacherName}`
+                        : lesson.teacherName}
+                    </p>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Morning Register + Conduct & Merits */}
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+                  Homeroom &amp; Attendance
+                </p>
+                <CalendarCheck className="h-4 w-4 text-emerald-600" />
+              </div>
+              {todayData.homeroom ? (
+                <div className="mt-2 space-y-1 text-xs text-slate-700">
+                  <p className="font-semibold text-slate-900">
+                    {todayData.homeroom.className} · Class Teacher:{' '}
+                    {todayData.homeroom.classTeacher.name}
+                  </p>
+                  <p>
+                    Today&apos;s Roll Call:{' '}
+                    <span className="font-semibold">
+                      {todayData.homeroom.todayStatus ?? 'Pending'}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Morning Register: {todayData.homeroom.termCounts.present} present ·{' '}
+                    {todayData.homeroom.termCounts.late} late ·{' '}
+                    {todayData.homeroom.termCounts.absent} absent
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-slate-500">
+                  No homeroom placement recorded yet this term.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+                  Conduct &amp; Merits
+                </p>
+                <ShieldCheck className="h-4 w-4 text-indigo-600" />
+              </div>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-slate-900">
+                  {todayData.conduct.netPoints >= 0
+                    ? `+${todayData.conduct.netPoints}`
+                    : todayData.conduct.netPoints}
+                </span>
+                <span className="text-xs text-slate-500">net conduct pts</span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-600">
+                {todayData.conduct.meritCount} merit(s) (+{todayData.conduct.meritPoints}) ·{' '}
+                {todayData.conduct.demeritCount} demerit(s) (-{todayData.conduct.demeritPoints})
+              </p>
+              {todayData.conduct.recentNotes[0] ? (
+                <p className="mt-2 truncate rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                  Latest: {todayData.conduct.recentNotes[0].category} —{' '}
+                  {todayData.conduct.recentNotes[0].note}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       {error ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
@@ -746,6 +917,13 @@ export default function StudentDashboardPage() {
             </div>
           </div>
         </section>
+      ) : null}
+      {showParentDigest && todayData ? (
+        <ParentDigestModal
+          todayData={todayData}
+          snapshot={snapshot}
+          onClose={() => setShowParentDigest(false)}
+        />
       ) : null}
     </div>
   );

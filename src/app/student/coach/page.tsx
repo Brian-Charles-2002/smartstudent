@@ -15,6 +15,8 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { AIErrorBanner } from '@/components/AIErrorBanner';
+import { FormattedChatMessage } from '@/components/FormattedChatMessage';
+import { PracticeQuizPanel } from '@/components/student/PracticeQuizPanel';
 import type { StudyPlan } from '@/lib/ai/schemas';
 
 interface StudyPlanInsight {
@@ -75,6 +77,7 @@ export default function StudentCoachPage() {
   } | null>(null);
 
   const [messages, setMessages] = useState<CoachMessage[]>([]);
+  const [streamingContent, setStreamingContent] = useState('');
   const [loadingChat, setLoadingChat] = useState(true);
   const [chatLoadError, setChatLoadError] = useState<string | null>(null);
   const [sendingChat, setSendingChat] = useState(false);
@@ -188,15 +191,102 @@ export default function StudentCoachPage() {
 
     skipNextScrollRef.current = false;
     setSendingChat(true);
+    setStreamingContent('');
     setChatAIError(null);
     setLastFailedMessage(null);
 
     try {
-      const response = await fetch('/api/student/coach/chat', {
+      const response = await fetch('/api/student/coach/chat?stream=1', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({ message: trimmed, currentPage: '/student/coach' }),
       });
+
+      const contentType = response.headers.get('content-type') ?? '';
+      if (response.ok && contentType.includes('application/x-ndjson') && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let accumulated = '';
+        let completedUser: CoachMessage | undefined;
+        let completedAssistant: CoachMessage | undefined;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let nl = buffer.indexOf('\n');
+          while (nl !== -1) {
+            const line = buffer.slice(0, nl).trim();
+            buffer = buffer.slice(nl + 1);
+            if (line) {
+              const event = JSON.parse(line) as {
+                type: 'delta' | 'done' | 'error';
+                text?: string;
+                userMessage?: CoachMessage;
+                assistantMessage?: CoachMessage;
+                code?: string;
+                error?: string;
+              };
+              if (event.type === 'delta' && event.text) {
+                accumulated += event.text;
+                setStreamingContent(accumulated);
+              } else if (event.type === 'done') {
+                completedUser = event.userMessage;
+                completedAssistant = event.assistantMessage;
+              } else if (event.type === 'error') {
+                setLastFailedMessage(trimmed);
+                setStreamingContent('');
+                setChatAIError({
+                  code: event.code ?? null,
+                  message: event.error ?? 'Unable to reach AI Study Coach.',
+                });
+                return;
+              }
+            }
+            nl = buffer.indexOf('\n');
+          }
+        }
+
+        const tail = `${buffer}${decoder.decode()}`.trim();
+        if (tail) {
+          const event = JSON.parse(tail) as {
+            type: 'delta' | 'done' | 'error';
+            userMessage?: CoachMessage;
+            assistantMessage?: CoachMessage;
+            code?: string;
+            error?: string;
+          };
+          if (event.type === 'done') {
+            completedUser = event.userMessage;
+            completedAssistant = event.assistantMessage;
+          } else if (event.type === 'error') {
+            setLastFailedMessage(trimmed);
+            setStreamingContent('');
+            setChatAIError({
+              code: event.code ?? null,
+              message: event.error ?? 'Unable to reach AI Study Coach.',
+            });
+            return;
+          }
+        }
+
+        if (!completedUser || !completedAssistant) {
+          setLastFailedMessage(trimmed);
+          setStreamingContent('');
+          setChatAIError({
+            code: 'AI_PROVIDER_ERROR',
+            message: 'AI stream ended before completing the response.',
+          });
+          return;
+        }
+
+        setStreamingContent('');
+        setChatInput('');
+        setMessages((prev) => [...prev, completedUser, completedAssistant]);
+        return;
+      }
 
       const json = (await response.json().catch(() => ({}))) as {
         userMessage?: CoachMessage;
@@ -223,6 +313,7 @@ export default function StudentCoachPage() {
       });
     } catch {
       setLastFailedMessage(trimmed);
+      setStreamingContent('');
       setChatAIError({
         code: 'NETWORK_ERROR',
         message: 'Network error while sending message to AI Study Coach.',
@@ -510,7 +601,11 @@ export default function StudentCoachPage() {
                           : 'border border-slate-200 bg-slate-50 text-slate-800'
                       }`}
                     >
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      {isUser ? (
+                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                      ) : (
+                        <FormattedChatMessage content={msg.content} />
+                      )}
                       <p
                         className={`mt-1 text-[10px] ${
                           isUser ? 'text-indigo-200' : 'text-slate-400'
@@ -535,8 +630,12 @@ export default function StudentCoachPage() {
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
                   <Bot className="h-4 w-4" />
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
-                  Analyzing your course metrics...
+                <div className="max-w-[85%] rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-800">
+                  {streamingContent.length > 0 ? (
+                    <FormattedChatMessage content={streamingContent} />
+                  ) : (
+                    <span className="text-slate-500">Analyzing your course metrics...</span>
+                  )}
                 </div>
               </div>
             ) : null}
@@ -587,6 +686,9 @@ export default function StudentCoachPage() {
           </form>
         </section>
       </div>
+
+      {/* Interactive ZIMSEC Practice Quiz */}
+      <PracticeQuizPanel />
     </div>
   );
 }

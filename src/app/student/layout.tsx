@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
+import { StudentChatWidget } from '@/components/student/StudentChatWidget';
 import { requireSession, type AuthUser, type Role } from '@/lib/auth/guards';
 import { STUDENT_NAV_ITEMS } from './nav';
 
@@ -35,6 +36,7 @@ export default async function StudentLayout({ children }: { children: ReactNode 
       navItems={STUDENT_NAV_ITEMS}
     >
       {children}
+      <StudentChatWidget />
     </AppShell>
   );
 }

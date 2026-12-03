@@ -33,7 +33,11 @@ function renderInlineSpans(spans: InlineSpan[]) {
         </code>
       );
     }
-    if (span.type === 'admin-link' || span.type === 'teacher-link') {
+    if (
+      span.type === 'admin-link' ||
+      span.type === 'teacher-link' ||
+      span.type === 'student-link'
+    ) {
       return (
         <Link
           key={idx}

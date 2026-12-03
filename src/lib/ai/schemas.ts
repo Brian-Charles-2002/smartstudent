@@ -109,3 +109,26 @@ export const ClassTeacherRemarkDraftSchema = z.object({
 });
 
 export type ClassTeacherRemarkDraft = z.infer<typeof ClassTeacherRemarkDraftSchema>;
+
+/**
+ * Structured output schema for AI-generated ZIMSEC practice quizzes for students.
+ */
+export const PracticeQuizSchema = z.object({
+  title: z.string().min(1),
+  courseCode: z.string().min(1),
+  topic: z.string().min(1),
+  questions: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        question: z.string().min(1),
+        options: z.array(z.string().min(1)).length(4),
+        correctIndex: z.number().int().min(0).max(3),
+        explanation: z.string().min(1),
+      })
+    )
+    .min(3)
+    .max(10),
+});
+
+export type PracticeQuiz = z.infer<typeof PracticeQuizSchema>;
