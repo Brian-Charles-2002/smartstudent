@@ -2,6 +2,7 @@ node_modules/
 .next/
 .env
 .env.local
+/storage/
 prisma/*.db
 prisma/*.db-journal
 prisma/*.db-wal

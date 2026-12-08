@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: edupulse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-edupulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-strong-db-password}
+      POSTGRES_DB: ${POSTGRES_DB:-edupulse}
+    ports:
+      # Bind only to loopback so PostgreSQL is never exposed directly to the public internet
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - edupulse_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-edupulse} -d ${POSTGRES_DB:-edupulse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: edupulse-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Expose only on localhost behind Caddy/Nginx HTTPS reverse proxy
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-edupulse}:${POSTGRES_PASSWORD:-change-this-strong-db-password}@db:5432/${POSTGRES_DB:-edupulse}?schema=public
+      JWT_SECRET: ${JWT_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      STORAGE_ROOT: /var/lib/edupulse/uploads
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-3.8-flash,gemini-3.5-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS: ${NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS:-false}
+    volumes:
+      # Private VPS disk volume for uploaded school documents (never inside /public)
+      - edupulse_uploads:/var/lib/edupulse/uploads
+
+volumes:
+  edupulse_pgdata:
+  edupulse_uploads:

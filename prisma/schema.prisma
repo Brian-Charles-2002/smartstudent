@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -44,6 +44,8 @@ model User {
   paymentsRecorded          InvoicePayment[]    @relation("PaymentRecorder")
   remarksAboutStudent       TermReportRemark[]  @relation("StudentRemarks")
   remarksAuthored           TermReportRemark[]  @relation("RemarkAuthor")
+  documentsAboutStudent     SchoolDocument[]    @relation("StudentDocuments")
+  documentsUploaded         SchoolDocument[]    @relation("UploadedDocuments")
 }
 
 model Term {
@@ -86,6 +88,7 @@ model SchoolClass {
   transferRequests   ApprovalRequest[]
   homeroomAttendance HomeroomAttendanceRecord[]
   conductNotes       StudentConductNote[]
+  documents          SchoolDocument[]
 
   @@unique([termId, name])
   @@index([termId, division])
@@ -149,6 +152,7 @@ model Course {
   attendanceRecords AttendanceRecord[]
   scheduleSlots     ScheduleSlot[]
   approvalRequests  ApprovalRequest[]
+  documents         SchoolDocument[]
 
   @@unique([termId, code])
   @@index([schoolClassId])
@@ -465,6 +469,33 @@ model StudentConductNote {
 
   @@index([schoolClassId, termId, createdAt])
   @@index([studentId, termId])
+}
+
+model SchoolDocument {
+  id               String   @id @default(cuid())
+  title            String
+  category         String
+  originalFilename String
+  storageKey       String   @unique
+  mimeType         String
+  sizeBytes        Int
+  visibility       String   @default("ADMIN_ONLY")
+  studentId        String?
+  courseId         String?
+  schoolClassId    String?
+  uploadedById     String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  student     User?        @relation("StudentDocuments", fields: [studentId], references: [id])
+  course      Course?      @relation(fields: [courseId], references: [id])
+  schoolClass SchoolClass? @relation(fields: [schoolClassId], references: [id])
+  uploadedBy  User         @relation("UploadedDocuments", fields: [uploadedById], references: [id])
+
+  @@index([category, createdAt])
+  @@index([studentId, createdAt])
+  @@index([courseId, createdAt])
+  @@index([schoolClassId, createdAt])
 }
 
 model AuditLog {
