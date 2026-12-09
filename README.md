@@ -163,3 +163,5 @@ All seeded demo accounts use the password **`DemoPass123!`**:
   ```bash
   npm run build
   ```
+#   s m a r t s t u d e n t  
+ 
