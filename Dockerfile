@@ -10,6 +10,8 @@ FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+ARG NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=false
+ENV NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=$NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS
 ENV NEXT_TELEMETRY_DISABLED=1
 # Build-time placeholder so Next build can load Prisma client without connecting to DB
 ENV DATABASE_URL="postgresql://edupulse:placeholder@localhost:5432/edupulse?schema=public"
@@ -40,5 +42,8 @@ RUN mkdir -p /var/lib/edupulse/uploads \
 USER nextjs
 
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
 
 ENTRYPOINT ["./docker-entrypoint.sh"]

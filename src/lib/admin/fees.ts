@@ -355,7 +355,8 @@ export async function computeTermFeeSummary(
 }
 
 /**
- * Allocates `count` sequential unique invoice numbers `INV-<year>-<seq>` in a single prefix scan.
+ * Allocates `count` sequential unique invoice numbers `INV-<year>-<seq>` atomically
+ * using the `InvoiceSequence` counter table (initialized from any existing invoices).
  */
 export async function allocateInvoiceNumbers(
   db: FeesDbClient,
@@ -366,25 +367,60 @@ export async function allocateInvoiceNumbers(
     return [];
   }
   const prefix = `INV-${year}-`;
-  const existing = await db.studentInvoice.findMany({
-    where: { invoiceNumber: { startsWith: prefix } },
-    select: { invoiceNumber: true },
+
+  let nextEndSeq: number | null = null;
+  const existingSeq = await db.invoiceSequence.findUnique({
+    where: { year },
+    select: { lastSeq: true },
   });
 
-  let maxSeq = 0;
-  for (const row of existing) {
-    const suffix = row.invoiceNumber.slice(prefix.length);
-    if (/^\d+$/.test(suffix)) {
-      const seq = Number.parseInt(suffix, 10);
-      if (seq > maxSeq) {
-        maxSeq = seq;
+  if (!existingSeq) {
+    const existing = await db.studentInvoice.findMany({
+      where: { invoiceNumber: { startsWith: prefix } },
+      select: { invoiceNumber: true },
+    });
+
+    let maxSeq = 0;
+    for (const row of existing) {
+      const suffix = row.invoiceNumber.slice(prefix.length);
+      if (/^\d+$/.test(suffix)) {
+        const seq = Number.parseInt(suffix, 10);
+        if (seq > maxSeq) {
+          maxSeq = seq;
+        }
+      }
+    }
+
+    try {
+      const created = await db.invoiceSequence.create({
+        data: { year, lastSeq: maxSeq + count },
+        select: { lastSeq: true },
+      });
+      nextEndSeq = created.lastSeq;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null
+          ? (err as Record<string, unknown>).code
+          : null;
+      if (code !== 'P2002') {
+        throw err;
       }
     }
   }
 
+  if (nextEndSeq === null) {
+    const updated = await db.invoiceSequence.update({
+      where: { year },
+      data: { lastSeq: { increment: count } },
+      select: { lastSeq: true },
+    });
+    nextEndSeq = updated.lastSeq;
+  }
+
+  const startSeq = nextEndSeq - count + 1;
   const numbers: string[] = [];
-  for (let i = 1; i <= count; i += 1) {
-    numbers.push(`${prefix}${String(maxSeq + i).padStart(4, '0')}`);
+  for (let seq = startSeq; seq <= nextEndSeq; seq += 1) {
+    numbers.push(`${prefix}${String(seq).padStart(4, '0')}`);
   }
   return numbers;
 }

@@ -1,5 +1,6 @@
 import { SCHEDULE_SLOT_INCLUDE } from '@/lib/admin/scheduling';
 import { prisma } from '@/lib/db';
+import { getSchoolDateString, getSchoolDayOfWeek } from '@/lib/time/schoolTime';
 
 export interface AccessibleCourseSummary {
   id: string;
@@ -15,11 +16,10 @@ export interface AccessibleCourseSummary {
 }
 
 /**
- * Returns ISO weekday (1 = Monday .. 7 = Sunday) for a UTC Date.
+ * Returns ISO weekday (1 = Monday .. 7 = Sunday) in the school's local timezone (Africa/Harare).
  */
 export function getUtcDayOfWeek(now: Date = new Date()): number {
-  const jsDay = now.getUTCDay();
-  return jsDay === 0 ? 7 : jsDay;
+  return getSchoolDayOfWeek(now);
 }
 
 /**
@@ -30,8 +30,8 @@ export async function getTeacherActiveScope(
   teacherId: string,
   now: Date = new Date()
 ) {
-  const todayUtc = now.toISOString().slice(0, 10);
-  const todayDayOfWeek = getUtcDayOfWeek(now);
+  const todayUtc = getSchoolDateString(now);
+  const todayDayOfWeek = getSchoolDayOfWeek(now);
 
   const [activeTerm, rawOwnedCourses, activeLeaves, homeroomClasses] =
     await Promise.all([

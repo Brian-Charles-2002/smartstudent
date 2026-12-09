@@ -146,6 +146,24 @@ export async function POST(req: Request): Promise<NextResponse> {
           targetTerm = await tx.term.findUniqueOrThrow({
             where: { id: parsed.targetTermId },
           });
+
+          const priorRollover = await tx.termRolloverLog.findUnique({
+            where: {
+              sourceTermId_targetTermId_mode: {
+                sourceTermId: sourceTerm.id,
+                targetTermId: targetTerm.id,
+                mode: parsed.mode,
+              },
+            },
+            select: { id: true, createdAt: true },
+          });
+          if (priorRollover) {
+            throw new DomainError(
+              409,
+              'ROLLOVER_ALREADY_EXECUTED',
+              `${parsed.mode} rollover from "${sourceTerm.name}" to "${targetTerm.name}" has already been executed`
+            );
+          }
         } else {
           const dupInTx = await tx.term.findUnique({
             where: {
@@ -192,36 +210,37 @@ export async function POST(req: Request): Promise<NextResponse> {
         let graduatedStudentsCount = 0;
 
         if (parsed.mode === 'YEAR_END' && levelsToPromote.length > 0) {
-          const profilesToPromote = await tx.studentProfile.findMany({
-            where: {
-              academicStatus: 'ACTIVE',
-              gradeLevel: { in: levelsToPromote },
-              user: { isActive: true, role: 'STUDENT' },
-            },
-            select: {
-              id: true,
-              gradeLevel: true,
-            },
-          });
+          // Promote strictly from highest level down to Grade 1 so no student is ever double-promoted
+          const selectedLevelSet = new Set<GradeLevel>(levelsToPromote);
+          const descendingLevels = [...GRADE_LEVELS]
+            .reverse()
+            .filter((lvl) => selectedLevelSet.has(lvl));
 
-          for (const profile of profilesToPromote) {
-            const nextLevel = getNextGradeLevel(profile.gradeLevel as GradeLevel);
+          for (const currentLevel of descendingLevels) {
+            const nextLevel = getNextGradeLevel(currentLevel);
+            const whereClause = {
+              academicStatus: 'ACTIVE',
+              gradeLevel: currentLevel,
+              user: { isActive: true, role: 'STUDENT' },
+            };
+
             if (nextLevel === 'GRADUATED') {
-              await tx.studentProfile.update({
-                where: { id: profile.id },
+              const res = await tx.studentProfile.updateMany({
+                where: whereClause,
                 data: {
                   gradeLevel: 'GRADUATED',
                   academicStatus: 'GRADUATED',
                 },
               });
-              graduatedStudentsCount += 1;
+              graduatedStudentsCount += res.count;
+              promotedStudentsCount += res.count;
             } else {
-              await tx.studentProfile.update({
-                where: { id: profile.id },
+              const res = await tx.studentProfile.updateMany({
+                where: whereClause,
                 data: { gradeLevel: nextLevel },
               });
+              promotedStudentsCount += res.count;
             }
-            promotedStudentsCount += 1;
           }
         }
 
@@ -236,19 +255,66 @@ export async function POST(req: Request): Promise<NextResponse> {
           parsed.mode === 'INTRA_YEAR' && parsed.carryPlacements;
 
         if (parsed.cloneClassesAndSubjects || shouldCarryPlacements) {
-          const sourceClasses = await tx.schoolClass.findMany({
-            where: { termId: sourceTerm.id },
-            select: {
-              id: true,
-              name: true,
-              level: true,
-              division: true,
-              stream: true,
-              classTeacherId: true,
-              capacity: true,
-            },
-            orderBy: { name: 'asc' },
-          });
+          const [sourceClasses, sourceCourses] = await Promise.all([
+            tx.schoolClass.findMany({
+              where: { termId: sourceTerm.id },
+              select: {
+                id: true,
+                name: true,
+                level: true,
+                division: true,
+                stream: true,
+                classTeacherId: true,
+                capacity: true,
+              },
+              orderBy: { name: 'asc' },
+            }),
+            tx.course.findMany({
+              where: { termId: sourceTerm.id },
+              select: {
+                id: true,
+                code: true,
+                title: true,
+                subjectName: true,
+                department: true,
+                description: true,
+                teacherId: true,
+                schoolClassId: true,
+                isCompulsory: true,
+              },
+              orderBy: { code: 'asc' },
+            }),
+          ]);
+
+          if (parsed.cloneClassesAndSubjects) {
+            const referencedTeacherIds = Array.from(
+              new Set([
+                ...sourceClasses.map((c) => c.classTeacherId),
+                ...sourceCourses.map((c) => c.teacherId),
+              ])
+            );
+            if (referencedTeacherIds.length > 0) {
+              const activeTeachers = await tx.user.findMany({
+                where: {
+                  id: { in: referencedTeacherIds },
+                  role: 'TEACHER',
+                  isActive: true,
+                },
+                select: { id: true },
+              });
+              const activeTeacherSet = new Set(activeTeachers.map((t) => t.id));
+              const inactiveIds = referencedTeacherIds.filter(
+                (id) => !activeTeacherSet.has(id)
+              );
+              if (inactiveIds.length > 0) {
+                throw new DomainError(
+                  409,
+                  'INACTIVE_TEACHER',
+                  'One or more teachers assigned to source classes or subjects are inactive or no longer hold the TEACHER role; reassign them before rollover'
+                );
+              }
+            }
+          }
 
           const existingTargetClasses = await tx.schoolClass.findMany({
             where: { termId: targetTerm.id },
@@ -282,23 +348,6 @@ export async function POST(req: Request): Promise<NextResponse> {
             classIdMap.set(srcClass.id, createdClass.id);
             clonedClassesCount += 1;
           }
-
-          // Match/clone subjects (Course shells only — never ScheduleSlot, Assignment, Submission, Attendance)
-          const sourceCourses = await tx.course.findMany({
-            where: { termId: sourceTerm.id },
-            select: {
-              id: true,
-              code: true,
-              title: true,
-              subjectName: true,
-              department: true,
-              description: true,
-              teacherId: true,
-              schoolClassId: true,
-              isCompulsory: true,
-            },
-            orderBy: { code: 'asc' },
-          });
 
           const existingTargetCourses = await tx.course.findMany({
             where: { termId: targetTerm.id },
@@ -362,32 +411,30 @@ export async function POST(req: Request): Promise<NextResponse> {
             },
           });
 
-          for (const placement of activePlacements) {
-            const profileStatus = placement.student.studentProfile?.academicStatus;
-            if (profileStatus && profileStatus !== 'ACTIVE') continue;
+          const placementRows = activePlacements
+            .filter((p) => {
+              const st = p.student.studentProfile?.academicStatus;
+              return !st || st === 'ACTIVE';
+            })
+            .map((p) => {
+              const targetClassId = classIdMap.get(p.schoolClassId);
+              return targetClassId
+                ? {
+                    schoolClassId: targetClassId,
+                    studentId: p.studentId,
+                    termId: targetTerm.id,
+                    status: 'ACTIVE',
+                  }
+                : null;
+            })
+            .filter((row): row is NonNullable<typeof row> => row !== null);
 
-            const targetClassId = classIdMap.get(placement.schoolClassId);
-            if (!targetClassId) continue;
-
-            await tx.classPlacement.upsert({
-              where: {
-                studentId_termId: {
-                  studentId: placement.studentId,
-                  termId: targetTerm.id,
-                },
-              },
-              update: {
-                schoolClassId: targetClassId,
-                status: 'ACTIVE',
-              },
-              create: {
-                schoolClassId: targetClassId,
-                studentId: placement.studentId,
-                termId: targetTerm.id,
-                status: 'ACTIVE',
-              },
+          if (placementRows.length > 0) {
+            const res = await tx.classPlacement.createMany({
+              data: placementRows,
+              skipDuplicates: true,
             });
-            carriedPlacementsCount += 1;
+            carriedPlacementsCount += res.count;
           }
 
           if (courseIdMap.size > 0) {
@@ -413,34 +460,41 @@ export async function POST(req: Request): Promise<NextResponse> {
               },
             });
 
-            for (const enrollment of activeEnrollments) {
-              const profileStatus = enrollment.student.studentProfile?.academicStatus;
-              if (profileStatus && profileStatus !== 'ACTIVE') continue;
+            const enrollmentRows = activeEnrollments
+              .filter((e) => {
+                const st = e.student.studentProfile?.academicStatus;
+                return !st || st === 'ACTIVE';
+              })
+              .map((e) => {
+                const targetCourseId = courseIdMap.get(e.courseId);
+                return targetCourseId
+                  ? {
+                      courseId: targetCourseId,
+                      studentId: e.studentId,
+                      status: 'ACTIVE',
+                    }
+                  : null;
+              })
+              .filter((row): row is NonNullable<typeof row> => row !== null);
 
-              const targetCourseId = courseIdMap.get(enrollment.courseId);
-              if (!targetCourseId) continue;
-
-              await tx.enrollment.upsert({
-                where: {
-                  courseId_studentId: {
-                    courseId: targetCourseId,
-                    studentId: enrollment.studentId,
-                  },
-                },
-                update: {
-                  status: 'ACTIVE',
-                  droppedAt: null,
-                },
-                create: {
-                  courseId: targetCourseId,
-                  studentId: enrollment.studentId,
-                  status: 'ACTIVE',
-                },
+            if (enrollmentRows.length > 0) {
+              const res = await tx.enrollment.createMany({
+                data: enrollmentRows,
+                skipDuplicates: true,
               });
-              carriedEnrollmentsCount += 1;
+              carriedEnrollmentsCount += res.count;
             }
           }
         }
+
+        await tx.termRolloverLog.create({
+          data: {
+            sourceTermId: sourceTerm.id,
+            targetTermId: targetTerm.id,
+            mode: parsed.mode,
+            executedById: admin.id,
+          },
+        });
 
         return {
           createdNewTerm,

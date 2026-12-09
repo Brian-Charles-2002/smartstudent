@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/admin/helpers';
@@ -426,7 +427,9 @@ export async function PATCH(
         where: { id: requestId },
         include: APPROVAL_REQUEST_INCLUDE,
       });
-    });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 }
+    );
 
     await writeAuditLog({
       actorId: admin.id,

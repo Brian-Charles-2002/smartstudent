@@ -9,6 +9,7 @@ import {
 import { writeAuditLog } from '@/lib/audit';
 import { DomainError, handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
+import { getSchoolDateString } from '@/lib/time/schoolTime';
 
 const updateUserSchema = z
   .object({
@@ -83,17 +84,49 @@ export async function PATCH(
       (parsed.isActive === false || (parsed.role !== undefined && parsed.role !== 'TEACHER'));
 
     if (removingTeacherAccess) {
-      const activeCourseCount = await prisma.course.count({
-        where: {
-          teacherId: userId,
-          term: { isActive: true },
-        },
-      });
+      const todayDate = getSchoolDateString();
+      const [activeCourseCount, activeHomeroomCount, activeReliefCount] =
+        await Promise.all([
+          prisma.course.count({
+            where: {
+              teacherId: userId,
+              term: { isActive: true },
+            },
+          }),
+          prisma.schoolClass.count({
+            where: {
+              classTeacherId: userId,
+              term: { isActive: true },
+            },
+          }),
+          prisma.approvalRequest.count({
+            where: {
+              type: 'TEACHER_LEAVE',
+              status: 'APPROVED',
+              substituteTeacherId: userId,
+              leaveEndDate: { gte: todayDate },
+            },
+          }),
+        ]);
       if (activeCourseCount > 0) {
         throw new DomainError(
           409,
           'TEACHER_HAS_ACTIVE_COURSES',
           'Cannot deactivate or change role of a teacher who owns courses in the active term'
+        );
+      }
+      if (activeHomeroomCount > 0) {
+        throw new DomainError(
+          409,
+          'TEACHER_HAS_ACTIVE_HOMEROOM',
+          'Cannot deactivate or change role of an assigned active-term Homeroom Class Teacher'
+        );
+      }
+      if (activeReliefCount > 0) {
+        throw new DomainError(
+          409,
+          'TEACHER_HAS_ACTIVE_RELIEF',
+          'Cannot deactivate or change role of a teacher assigned to active or upcoming Relief coverage'
         );
       }
     }

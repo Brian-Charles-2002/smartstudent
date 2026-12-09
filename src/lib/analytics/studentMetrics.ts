@@ -245,30 +245,42 @@ function meanOrNull(values: Array<number | null>): number | null {
   return round1(valid.reduce((acc, v) => acc + v, 0) / valid.length);
 }
 
+function createEmptyAttendanceCounts(): AttendanceCounts {
+  return { present: 0, absent: 0, late: 0, excused: 0, total: 0 };
+}
+
+function accumulateAttendanceStatus(
+  counts: AttendanceCounts,
+  status: string,
+  delta: number = 1
+): void {
+  if (status === 'PRESENT') counts.present += delta;
+  else if (status === 'ABSENT') counts.absent += delta;
+  else if (status === 'LATE') counts.late += delta;
+  else if (status === 'EXCUSED') counts.excused += delta;
+  counts.total += delta;
+}
+
+function computeAttendanceMetricsFromCounts(counts: AttendanceCounts): {
+  rate: number | null;
+  counts: AttendanceCounts;
+} {
+  const rate =
+    counts.total === 0
+      ? null
+      : round1(((counts.present + 0.5 * counts.late + counts.excused) / counts.total) * 100);
+  return { rate, counts };
+}
+
 function computeAttendanceMetrics(records: AttendanceRecordInput[]): {
   rate: number | null;
   counts: AttendanceCounts;
 } {
-  let present = 0;
-  let absent = 0;
-  let late = 0;
-  let excused = 0;
-
+  const counts = createEmptyAttendanceCounts();
   for (const r of records) {
-    if (r.status === 'PRESENT') present += 1;
-    else if (r.status === 'ABSENT') absent += 1;
-    else if (r.status === 'LATE') late += 1;
-    else if (r.status === 'EXCUSED') excused += 1;
+    accumulateAttendanceStatus(counts, r.status, 1);
   }
-
-  const total = records.length;
-  const rate =
-    total === 0 ? null : round1(((present + 0.5 * late + excused) / total) * 100);
-
-  return {
-    rate,
-    counts: { present, absent, late, excused, total },
-  };
+  return computeAttendanceMetricsFromCounts(counts);
 }
 
 function computeRiskFlags(params: {
@@ -336,6 +348,7 @@ function evaluateStudentCourse(params: {
   assignments: AssignmentRecordInput[];
   submissionsByAssignment: Map<string, SubmissionRecordInput>;
   attendanceRecords: AttendanceRecordInput[];
+  attendanceCounts?: AttendanceCounts;
   now: Date;
 }) {
   const ordered = sortAssignmentsChronologically(params.assignments);
@@ -439,7 +452,9 @@ function evaluateStudentCourse(params: {
     recentDelta = round1(latest - priorAvg);
   }
 
-  const attendance = computeAttendanceMetrics(params.attendanceRecords);
+  const attendance = params.attendanceCounts
+    ? computeAttendanceMetricsFromCounts(params.attendanceCounts)
+    : computeAttendanceMetrics(params.attendanceRecords);
   const riskFlags = computeRiskFlags({
     effectiveAverage,
     attendanceRate: attendance.rate,
@@ -1063,13 +1078,32 @@ export async function computeStudentProgressSnapshot(
   };
 }
 
+const SCHOOL_METRICS_CACHE_TTL_MS = 30_000;
+let schoolMetricsCache: {
+  expiresAtMs: number;
+  data: SchoolAggregateMetrics;
+} | null = null;
+
+/**
+ * Clears the short-lived in-memory cache used by `computeSchoolAggregateMetrics`.
+ */
+export function invalidateSchoolMetricsCache(): void {
+  schoolMetricsCache = null;
+}
+
 /**
  * Aggregates school-, department-, and course-level metrics strictly for the active term.
  * Never reads or exposes Submission.content or User.passwordHash.
  */
 export async function computeSchoolAggregateMetrics(
-  now: Date = new Date()
+  now: Date = new Date(),
+  options?: { bypassCache?: boolean }
 ): Promise<SchoolAggregateMetrics> {
+  const canUseCache = !process.env.VITEST && !options?.bypassCache;
+  if (canUseCache && schoolMetricsCache && schoolMetricsCache.expiresAtMs > Date.now()) {
+    return schoolMetricsCache.data;
+  }
+
   const [activeTerm, activeStudentCount, activeTeacherCount] = await Promise.all([
     prisma.term.findFirst({
       where: { isActive: true },
@@ -1080,7 +1114,7 @@ export async function computeSchoolAggregateMetrics(
   ]);
 
   if (!activeTerm) {
-    return {
+    const emptyResult: SchoolAggregateMetrics = {
       termId: null,
       termName: null,
       activeStudentCount,
@@ -1095,6 +1129,13 @@ export async function computeSchoolAggregateMetrics(
       departments: [],
       courses: [],
     };
+    if (canUseCache) {
+      schoolMetricsCache = {
+        expiresAtMs: Date.now() + SCHOOL_METRICS_CACHE_TTL_MS,
+        data: emptyResult,
+      };
+    }
+    return emptyResult;
   }
 
   const courses = await prisma.course.findMany({
@@ -1123,12 +1164,6 @@ export async function computeSchoolAggregateMetrics(
           createdAt: true,
         },
       },
-      attendanceRecords: {
-        select: {
-          studentId: true,
-          status: true,
-        },
-      },
     },
     orderBy: { code: 'asc' },
   });
@@ -1138,10 +1173,10 @@ export async function computeSchoolAggregateMetrics(
     new Set(courses.flatMap((c) => c.enrollments.map((e) => e.studentId)))
   );
 
-  const submissions =
+  const [submissions, attendanceGroups] = await Promise.all([
     allAssignmentIds.length === 0 || activeStudentIds.length === 0
-      ? []
-      : await prisma.submission.findMany({
+      ? Promise.resolve([])
+      : prisma.submission.findMany({
           where: {
             assignmentId: { in: allAssignmentIds },
             studentId: { in: activeStudentIds },
@@ -1153,15 +1188,37 @@ export async function computeSchoolAggregateMetrics(
             score: true,
             isLate: true,
           },
-        });
+        }),
+    courses.length === 0 || activeStudentIds.length === 0
+      ? Promise.resolve([])
+      : prisma.attendanceRecord.groupBy({
+          by: ['courseId', 'studentId', 'status'],
+          where: {
+            course: { termId: activeTerm.id },
+            studentId: { in: activeStudentIds },
+          },
+          _count: { _all: true },
+        }),
+  ]);
 
   const subLookup = new Map<string, SubmissionRecordInput>();
   for (const sub of submissions) {
     subLookup.set(`${sub.assignmentId}:${sub.studentId}`, sub);
   }
 
+  const studentCourseAttendance = new Map<string, AttendanceCounts>();
+  for (const grp of attendanceGroups) {
+    const key = `${grp.courseId}:${grp.studentId}`;
+    let counts = studentCourseAttendance.get(key);
+    if (!counts) {
+      counts = createEmptyAttendanceCounts();
+      studentCourseAttendance.set(key, counts);
+    }
+    accumulateAttendanceStatus(counts, grp.status, grp._count._all);
+  }
+
   const allCourseAverages: Array<number | null> = [];
-  const allAttendanceRecords: AttendanceRecordInput[] = [];
+  const schoolAttendanceCounts = createEmptyAttendanceCounts();
   const atRiskStudentIds = new Set<string>();
   const highRiskStudentIds = new Set<string>();
   let activeEnrollmentCount = 0;
@@ -1172,7 +1229,7 @@ export async function computeSchoolAggregateMetrics(
       courseCount: number;
       enrollmentCount: number;
       grades: Array<number | null>;
-      attendanceRecords: AttendanceRecordInput[];
+      attendanceCounts: AttendanceCounts;
       atRiskStudentIds: Set<string>;
     }
   >();
@@ -1181,13 +1238,7 @@ export async function computeSchoolAggregateMetrics(
 
   for (const course of courses) {
     const enrolledIds = course.enrollments.map((e) => e.studentId);
-    const enrolledSet = new Set(enrolledIds);
     activeEnrollmentCount += enrolledIds.length;
-
-    const courseAttendance = course.attendanceRecords.filter((r) =>
-      enrolledSet.has(r.studentId)
-    );
-    allAttendanceRecords.push(...courseAttendance);
 
     let deptBucket = deptBuckets.get(course.department);
     if (!deptBucket) {
@@ -1195,25 +1246,15 @@ export async function computeSchoolAggregateMetrics(
         courseCount: 0,
         enrollmentCount: 0,
         grades: [],
-        attendanceRecords: [],
+        attendanceCounts: createEmptyAttendanceCounts(),
         atRiskStudentIds: new Set<string>(),
       };
       deptBuckets.set(course.department, deptBucket);
     }
     deptBucket.courseCount += 1;
     deptBucket.enrollmentCount += enrolledIds.length;
-    deptBucket.attendanceRecords.push(...courseAttendance);
 
-    const attendanceByStudent = new Map<string, AttendanceRecordInput[]>();
-    for (const rec of courseAttendance) {
-      let list = attendanceByStudent.get(rec.studentId);
-      if (!list) {
-        list = [];
-        attendanceByStudent.set(rec.studentId, list);
-      }
-      list.push(rec);
-    }
-
+    const courseAttendanceCounts = createEmptyAttendanceCounts();
     const courseStudentGrades: Array<number | null> = [];
     let courseAtRiskCount = 0;
     let courseHighRiskCount = 0;
@@ -1226,10 +1267,33 @@ export async function computeSchoolAggregateMetrics(
         if (sub) subsByAssignment.set(a.id, sub);
       }
 
+      const stuAttendance =
+        studentCourseAttendance.get(`${course.id}:${studentId}`) ??
+        createEmptyAttendanceCounts();
+
+      courseAttendanceCounts.present += stuAttendance.present;
+      courseAttendanceCounts.absent += stuAttendance.absent;
+      courseAttendanceCounts.late += stuAttendance.late;
+      courseAttendanceCounts.excused += stuAttendance.excused;
+      courseAttendanceCounts.total += stuAttendance.total;
+
+      deptBucket.attendanceCounts.present += stuAttendance.present;
+      deptBucket.attendanceCounts.absent += stuAttendance.absent;
+      deptBucket.attendanceCounts.late += stuAttendance.late;
+      deptBucket.attendanceCounts.excused += stuAttendance.excused;
+      deptBucket.attendanceCounts.total += stuAttendance.total;
+
+      schoolAttendanceCounts.present += stuAttendance.present;
+      schoolAttendanceCounts.absent += stuAttendance.absent;
+      schoolAttendanceCounts.late += stuAttendance.late;
+      schoolAttendanceCounts.excused += stuAttendance.excused;
+      schoolAttendanceCounts.total += stuAttendance.total;
+
       const evaluated = evaluateStudentCourse({
         assignments: course.assignments,
         submissionsByAssignment: subsByAssignment,
-        attendanceRecords: attendanceByStudent.get(studentId) ?? [],
+        attendanceRecords: [],
+        attendanceCounts: stuAttendance,
         now,
       });
 
@@ -1257,7 +1321,7 @@ export async function computeSchoolAggregateMetrics(
       teacherName: course.teacher.name,
       enrolledCount: enrolledIds.length,
       averageGrade: meanOrNull(courseStudentGrades),
-      attendanceRate: computeAttendanceMetrics(courseAttendance).rate,
+      attendanceRate: computeAttendanceMetricsFromCounts(courseAttendanceCounts).rate,
       atRiskCount: courseAtRiskCount,
       highRiskCount: courseHighRiskCount,
       missingPastDueTotal,
@@ -1272,12 +1336,12 @@ export async function computeSchoolAggregateMetrics(
       courseCount: bucket.courseCount,
       enrollmentCount: bucket.enrollmentCount,
       averageGrade: meanOrNull(bucket.grades),
-      attendanceRate: computeAttendanceMetrics(bucket.attendanceRecords).rate,
+      attendanceRate: computeAttendanceMetricsFromCounts(bucket.attendanceCounts).rate,
       atRiskCount: bucket.atRiskStudentIds.size,
     }))
     .sort((a, b) => a.department.localeCompare(b.department));
 
-  return {
+  const aggregated: SchoolAggregateMetrics = {
     termId: activeTerm.id,
     termName: activeTerm.name,
     activeStudentCount,
@@ -1286,10 +1350,19 @@ export async function computeSchoolAggregateMetrics(
     activeCourseCount: courses.length,
     activeEnrollmentCount,
     schoolAverageGrade: meanOrNull(allCourseAverages),
-    schoolAttendanceRate: computeAttendanceMetrics(allAttendanceRecords).rate,
+    schoolAttendanceRate: computeAttendanceMetricsFromCounts(schoolAttendanceCounts).rate,
     atRiskStudentCount: atRiskStudentIds.size,
     highRiskStudentCount: highRiskStudentIds.size,
     departments,
     courses: courseSummaries,
   };
+
+  if (canUseCache) {
+    schoolMetricsCache = {
+      expiresAtMs: Date.now() + SCHOOL_METRICS_CACHE_TTL_MS,
+      data: aggregated,
+    };
+  }
+
+  return aggregated;
 }

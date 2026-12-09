@@ -8,8 +8,13 @@ import { writeAuditLog } from '@/lib/audit';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
 
+const MAX_CSV_IMPORT_BYTES = 512_000;
+
 const importUsersSchema = z.object({
-  csvText: z.string().min(1, 'csvText is required'),
+  csvText: z
+    .string()
+    .min(1, 'csvText is required')
+    .max(MAX_CSV_IMPORT_BYTES, 'CSV payload exceeds 512 KB maximum size'),
   dryRun: z.boolean().optional().default(true),
 });
 

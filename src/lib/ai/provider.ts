@@ -46,11 +46,13 @@ export interface MockClients {
   gemini?: GoogleGenAI;
   openai?: OpenAI;
   retryDelayMs?: number;
+  attemptTimeoutMs?: number;
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const DEFAULT_RETRY_DELAY_MS = 350;
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 20_000;
 const TRANSIENT_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
 const MODEL_NOT_FOUND_STATUS_CODES = new Set([404]);
 const TRANSIENT_MESSAGE_RE =
@@ -294,12 +296,43 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function withAttemptTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  model: string
+): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return promise;
+  }
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timerId = setTimeout(() => {
+          reject(
+            Object.assign(
+              new Error(`504 Model "${model}" timed out after ${timeoutMs}ms`),
+              { status: 504 }
+            )
+          );
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
+  }
+}
+
 async function runWithModelAttempts<T>(params: {
   models: string[];
   retryDelayMs: number;
+  attemptTimeoutMs: number;
   operation: (candidateModel: string) => Promise<T>;
 }): Promise<T> {
-  const { models, retryDelayMs, operation } = params;
+  const { models, retryDelayMs, attemptTimeoutMs, operation } = params;
   let lastError: unknown;
 
   for (let i = 0; i < models.length; i += 1) {
@@ -309,7 +342,7 @@ async function runWithModelAttempts<T>(params: {
       await sleep(Math.min(retryDelayMs, 100));
     }
     try {
-      return await operation(models[i]);
+      return await withAttemptTimeout(operation(models[i]), attemptTimeoutMs, models[i]);
     } catch (err) {
       lastError = err;
       if (!shouldTryNextModelAttempt(err, models[i], models[i + 1])) {
@@ -365,11 +398,13 @@ function buildGeminiChatContents(history: ChatHistoryTurn[], userMessage: string
 async function* runStreamWithModelAttempts<TChunk>(params: {
   models: string[];
   retryDelayMs: number;
+  attemptTimeoutMs: number;
   providerLabel: string;
   openStream: (candidateModel: string) => Promise<AsyncIterable<TChunk>>;
   extractText: (chunk: TChunk) => string | undefined;
 }): AsyncIterable<string> {
-  const { models, retryDelayMs, providerLabel, openStream, extractText } = params;
+  const { models, retryDelayMs, attemptTimeoutMs, providerLabel, openStream, extractText } =
+    params;
   try {
     for (let i = 0; i < models.length; i += 1) {
       if (i > 0 && models[i] === models[i - 1]) {
@@ -380,7 +415,11 @@ async function* runStreamWithModelAttempts<TChunk>(params: {
       const candidateModel = models[i];
       let yieldedAny = false;
       try {
-        const stream = await openStream(candidateModel);
+        const stream = await withAttemptTimeout(
+          openStream(candidateModel),
+          attemptTimeoutMs,
+          candidateModel
+        );
         for await (const chunk of stream) {
           const piece = extractText(chunk);
           if (piece && piece.length > 0) {
@@ -407,6 +446,7 @@ function createGeminiProvider(
   client: GoogleGenAI,
   modelName: string,
   retryDelayMs: number,
+  attemptTimeoutMs: number,
   configuredFallbacks?: string
 ): AIProvider {
   const attemptModels = [
@@ -427,6 +467,7 @@ function createGeminiProvider(
         return await runWithModelAttempts({
           models: attemptModels,
           retryDelayMs,
+          attemptTimeoutMs,
           operation: async (candidateModel) => {
             const response = await client.models.generateContent({
               model: candidateModel,
@@ -453,6 +494,7 @@ function createGeminiProvider(
         return await runWithModelAttempts({
           models: attemptModels,
           retryDelayMs,
+          attemptTimeoutMs,
           operation: async (candidateModel) => {
             const thinkingConfig = buildGeminiThinkingConfig(
               candidateModel,
@@ -487,6 +529,7 @@ function createGeminiProvider(
       return runStreamWithModelAttempts({
         models: attemptModels,
         retryDelayMs,
+        attemptTimeoutMs,
         providerLabel: 'Gemini',
         openStream: async (candidateModel) => {
           const thinkingConfig = buildGeminiThinkingConfig(
@@ -530,6 +573,7 @@ function createOpenAIProvider(
   client: OpenAI,
   modelName: string,
   retryDelayMs: number,
+  attemptTimeoutMs: number,
   configuredFallbacks?: string
 ): AIProvider {
   const attemptModels = [
@@ -550,6 +594,7 @@ function createOpenAIProvider(
         return await runWithModelAttempts({
           models: attemptModels,
           retryDelayMs,
+          attemptTimeoutMs,
           operation: async (candidateModel) => {
             const completion = await client.chat.completions.create({
               model: candidateModel,
@@ -576,6 +621,7 @@ function createOpenAIProvider(
         return await runWithModelAttempts({
           models: attemptModels,
           retryDelayMs,
+          attemptTimeoutMs,
           operation: async (candidateModel) => {
             const completion = await client.chat.completions.create({
               model: candidateModel,
@@ -600,6 +646,7 @@ function createOpenAIProvider(
       return runStreamWithModelAttempts({
         models: attemptModels,
         retryDelayMs,
+        attemptTimeoutMs,
         providerLabel: 'OpenAI',
         openStream: (candidateModel) =>
           client.chat.completions.create({
@@ -665,6 +712,7 @@ export function createAIProvider(
 ): AIProvider {
   const { provider, apiKey } = resolveProviderSelection(env);
   const retryDelayMs = clients?.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const attemptTimeoutMs = clients?.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
 
   if (provider === 'gemini') {
     const modelName = nonEmpty(env.GEMINI_MODEL) ?? DEFAULT_GEMINI_MODEL;
@@ -673,6 +721,7 @@ export function createAIProvider(
       client,
       modelName,
       retryDelayMs,
+      attemptTimeoutMs,
       env.GEMINI_FALLBACK_MODELS
     );
   }
@@ -683,6 +732,7 @@ export function createAIProvider(
     client,
     modelName,
     retryDelayMs,
+    attemptTimeoutMs,
     env.OPENAI_FALLBACK_MODELS
   );
 }

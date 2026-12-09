@@ -70,18 +70,37 @@ export async function DELETE(
     await requireOwnedCourse(courseId, teacher.id, { requireActiveTerm: true });
     const existing = await verifyCourseAssignment(courseId, assignmentId);
 
-    const gradedCount = await prisma.submission.count({
-      where: {
-        assignmentId,
-        OR: [{ status: 'GRADED' }, { score: { not: null } }],
-      },
-    });
+    const url = new URL(req.url);
+    const forceDeleteSubmitted = url.searchParams.get('force') === 'true';
+
+    const [gradedCount, submittedCount] = await Promise.all([
+      prisma.submission.count({
+        where: {
+          assignmentId,
+          OR: [{ status: 'GRADED' }, { score: { not: null } }],
+        },
+      }),
+      prisma.submission.count({
+        where: {
+          assignmentId,
+          status: 'SUBMITTED',
+        },
+      }),
+    ]);
 
     if (gradedCount > 0) {
       throw new DomainError(
         409,
         'ASSIGNMENT_HAS_GRADED_SUBMISSIONS',
         'Cannot delete an assessment that already has graded marks'
+      );
+    }
+
+    if (submittedCount > 0 && !forceDeleteSubmitted) {
+      throw new DomainError(
+        409,
+        'ASSIGNMENT_HAS_SUBMITTED_WORK',
+        `Cannot delete "${existing.title}" because ${submittedCount} pupil submission(s) are awaiting marking. Pass ?force=true to discard submitted work.`
       );
     }
 

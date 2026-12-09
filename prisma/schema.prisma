@@ -498,6 +498,23 @@ model SchoolDocument {
   @@index([schoolClassId, createdAt])
 }
 
+model TermRolloverLog {
+  id           String   @id @default(cuid())
+  sourceTermId String
+  targetTermId String
+  mode         String
+  executedById String
+  createdAt    DateTime @default(now())
+
+  @@unique([sourceTermId, targetTermId, mode])
+  @@index([targetTermId, createdAt])
+}
+
+model InvoiceSequence {
+  year    Int @id
+  lastSeq Int @default(0)
+}
+
 model AuditLog {
   id           String   @id @default(cuid())
   actorId      String

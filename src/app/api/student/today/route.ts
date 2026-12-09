@@ -8,15 +8,19 @@ import { SCHEDULE_SLOT_INCLUDE } from '@/lib/admin/scheduling';
 import { formatGradeLevelLabel } from '@/lib/analytics/zimsecGrading';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
-import { getUtcDayOfWeek } from '@/lib/teacher/scope';
+import {
+  getSchoolCurrentHm,
+  getSchoolDateString,
+  getSchoolDayOfWeek,
+} from '@/lib/time/schoolTime';
 
 export async function GET(req: Request): Promise<NextResponse> {
   try {
     const student = await requireRole(['STUDENT'], req);
     const now = new Date();
-    const todayUtc = now.toISOString().slice(0, 10);
-    const todayDayOfWeek = getUtcDayOfWeek(now);
-    const currentHm = now.toISOString().slice(11, 16);
+    const todayUtc = getSchoolDateString(now);
+    const todayDayOfWeek = getSchoolDayOfWeek(now);
+    const currentHm = getSchoolCurrentHm(now);
 
     const [activeTerm, studentUser, todaySlots, activeLeaves, lessonAttendance, invoiceRecords] =
       await Promise.all([

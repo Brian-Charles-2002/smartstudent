@@ -1,5 +1,6 @@
 import { DomainError } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
+import { getSchoolDateString } from '@/lib/time/schoolTime';
 
 export interface OwnedCourseRecord {
   id: string;
@@ -97,7 +98,7 @@ export async function requireOwnedCourse(
       throw new DomainError(403, 'FORBIDDEN', 'You do not have access to this course');
     }
 
-    const todayUtc = (opts?.now ?? new Date()).toISOString().slice(0, 10);
+    const todayUtc = getSchoolDateString(opts?.now ?? new Date());
     const reliefApproval = await prisma.approvalRequest.findFirst({
       where: {
         type: 'TEACHER_LEAVE',

@@ -29,7 +29,9 @@ const listUsersQuerySchema = z.object({
   isActive: z.enum(['true', 'false']).optional(),
   gradeLevel: z.enum([...GRADE_LEVELS, 'GRADUATED'] as const).optional(),
   scholarType: z.enum(['DAY', 'BOARDING']).optional(),
-  search: z.string().trim().optional(),
+  search: z.string().trim().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional().default(0),
 });
 
 export async function GET(req: Request): Promise<NextResponse> {
@@ -43,6 +45,8 @@ export async function GET(req: Request): Promise<NextResponse> {
       gradeLevel: url.searchParams.get('gradeLevel') ?? undefined,
       scholarType: url.searchParams.get('scholarType') ?? undefined,
       search: url.searchParams.get('search') ?? undefined,
+      limit: url.searchParams.get('limit') ?? undefined,
+      offset: url.searchParams.get('offset') ?? undefined,
     });
 
     const profileFilter =
@@ -57,35 +61,58 @@ export async function GET(req: Request): Promise<NextResponse> {
           }
         : {};
 
-    const usersRaw = await prisma.user.findMany({
-      where: {
-        ...(query.role ? { role: query.role } : {}),
-        ...(query.isActive !== undefined ? { isActive: query.isActive === 'true' } : {}),
-        ...profileFilter,
-      },
-      select: {
-        ...USER_PUBLIC_SELECT,
-        _count: {
-          select: {
-            coursesTaught: true,
-            enrollments: { where: { status: 'ACTIVE' } },
+    const searchTerm = query.search && query.search.length > 0 ? query.search : undefined;
+    const searchFilter = searchTerm
+      ? {
+          OR: [
+            { name: { contains: searchTerm, mode: 'insensitive' as const } },
+            { email: { contains: searchTerm, mode: 'insensitive' as const } },
+            {
+              studentProfile: {
+                is: {
+                  studentNumber: {
+                    contains: searchTerm,
+                    mode: 'insensitive' as const,
+                  },
+                },
+              },
+            },
+          ],
+        }
+      : {};
+
+    const where = {
+      ...(query.role ? { role: query.role } : {}),
+      ...(query.isActive !== undefined ? { isActive: query.isActive === 'true' } : {}),
+      ...profileFilter,
+      ...searchFilter,
+    };
+
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        select: {
+          ...USER_PUBLIC_SELECT,
+          _count: {
+            select: {
+              coursesTaught: true,
+              enrollments: { where: { status: 'ACTIVE' } },
+            },
           },
         },
-      },
-      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+        orderBy: [{ role: 'asc' }, { name: 'asc' }],
+        ...(query.limit !== undefined ? { take: query.limit, skip: query.offset } : {}),
+      }),
+      prisma.user.count({ where }),
+    ]);
+
+    return NextResponse.json({
+      users,
+      total,
+      ...(query.limit !== undefined
+        ? { limit: query.limit, offset: query.offset }
+        : {}),
     });
-
-    const searchLower = query.search?.toLowerCase();
-    const users = searchLower
-      ? usersRaw.filter(
-          (u) =>
-            u.name.toLowerCase().includes(searchLower) ||
-            u.email.toLowerCase().includes(searchLower) ||
-            (u.studentProfile?.studentNumber.toLowerCase().includes(searchLower) ?? false)
-        )
-      : usersRaw;
-
-    return NextResponse.json({ users });
   } catch (err) {
     return handleApiError(err);
   }

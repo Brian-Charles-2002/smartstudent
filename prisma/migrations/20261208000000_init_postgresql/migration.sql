@@ -381,6 +381,26 @@ CREATE TABLE "SchoolDocument" (
 );
 
 -- CreateTable
+CREATE TABLE "TermRolloverLog" (
+    "id" TEXT NOT NULL,
+    "sourceTermId" TEXT NOT NULL,
+    "targetTermId" TEXT NOT NULL,
+    "mode" TEXT NOT NULL,
+    "executedById" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TermRolloverLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "InvoiceSequence" (
+    "year" INTEGER NOT NULL,
+    "lastSeq" INTEGER NOT NULL DEFAULT 0,
+
+    CONSTRAINT "InvoiceSequence_pkey" PRIMARY KEY ("year")
+);
+
+-- CreateTable
 CREATE TABLE "AuditLog" (
     "id" TEXT NOT NULL,
     "actorId" TEXT NOT NULL,
@@ -515,6 +535,12 @@ CREATE INDEX "SchoolDocument_courseId_createdAt_idx" ON "SchoolDocument"("course
 
 -- CreateIndex
 CREATE INDEX "SchoolDocument_schoolClassId_createdAt_idx" ON "SchoolDocument"("schoolClassId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "TermRolloverLog_targetTermId_createdAt_idx" ON "TermRolloverLog"("targetTermId", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "TermRolloverLog_sourceTermId_targetTermId_mode_key" ON "TermRolloverLog"("sourceTermId", "targetTermId", "mode");
 
 -- CreateIndex
 CREATE INDEX "AuditLog_actorId_createdAt_idx" ON "AuditLog"("actorId", "createdAt");
@@ -680,3 +706,7 @@ ALTER TABLE "SchoolDocument" ADD CONSTRAINT "SchoolDocument_uploadedById_fkey" F
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+
+-- Enforce at most one active Term concurrently at the database level
+CREATE UNIQUE INDEX "Term_single_active_idx" ON "Term" ("isActive") WHERE "isActive" = true;

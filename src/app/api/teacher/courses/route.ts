@@ -3,6 +3,7 @@ import { computeCourseMetrics } from '@/lib/analytics/studentMetrics';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
 import { summarizeCourseMetrics } from '@/lib/teacher/helpers';
+import { getSchoolDateString } from '@/lib/time/schoolTime';
 
 const COURSE_LIST_SELECT = {
   id: true,
@@ -31,7 +32,7 @@ export async function GET(req: Request): Promise<NextResponse> {
     const url = new URL(req.url);
     const includePastParam = url.searchParams.get('includePast')?.trim().toLowerCase();
     const includePast = includePastParam === 'true' || includePastParam === '1';
-    const todayUtc = new Date().toISOString().slice(0, 10);
+    const todayUtc = getSchoolDateString();
 
     const [activeTerm, rawOwnedCourses, activeLeaves] = await Promise.all([
       prisma.term.findFirst({

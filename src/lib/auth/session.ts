@@ -63,13 +63,20 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
   }
 }
 
+export function isSecureCookie(env: NodeJS.ProcessEnv = process.env): boolean {
+  const explicit = env.COOKIE_SECURE?.trim().toLowerCase();
+  if (explicit === 'true') return true;
+  if (explicit === 'false') return false;
+  return env.NODE_ENV === 'production';
+}
+
 export function setSessionCookie(res: NextResponse, token: string): void {
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_MAX_AGE_SECONDS,
-    secure: process.env.COOKIE_SECURE === 'true',
+    secure: isSecureCookie(),
   });
 }
 
@@ -79,6 +86,6 @@ export function clearSessionCookie(res: NextResponse): void {
     sameSite: 'lax',
     path: '/',
     maxAge: 0,
-    secure: process.env.COOKIE_SECURE === 'true',
+    secure: isSecureCookie(),
   });
 }

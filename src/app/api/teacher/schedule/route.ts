@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { SCHEDULE_SLOT_INCLUDE } from '@/lib/admin/scheduling';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
 import { prisma } from '@/lib/db';
+import { getSchoolDateString } from '@/lib/time/schoolTime';
 
 export async function GET(req: Request): Promise<NextResponse> {
   try {
     const teacher = await requireRole(['TEACHER'], req);
-    const todayUtc = new Date().toISOString().slice(0, 10);
+    const todayUtc = getSchoolDateString();
 
     const [activeTerm, ownedSlots, activeLeaves] = await Promise.all([
       prisma.term.findFirst({

@@ -6,6 +6,15 @@ set -euo pipefail
 # Optional env overrides: BACKUP_DIR, RETENTION_DAYS, POSTGRES_USER, POSTGRES_DB
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${PROJECT_DIR}"
+
+if [ -f "${PROJECT_DIR}/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "${PROJECT_DIR}/.env"
+  set +a
+fi
+
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/edupulse}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
 POSTGRES_USER="${POSTGRES_USER:-edupulse}"
@@ -13,7 +22,6 @@ POSTGRES_DB="${POSTGRES_DB:-edupulse}"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 
 mkdir -p "${BACKUP_DIR}"
-cd "${PROJECT_DIR}"
 
 echo "[1/3] Dumping PostgreSQL database (${POSTGRES_DB})..."
 docker compose exec -T db pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --clean --if-exists \

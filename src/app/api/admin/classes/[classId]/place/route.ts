@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/admin/helpers';
@@ -129,7 +130,35 @@ export async function POST(
         }
 
         const placements = [];
+        const movedNow = new Date();
+        const priorPlacements = await tx.classPlacement.findMany({
+          where: {
+            termId: schoolClass.termId,
+            studentId: { in: uniqueStudentIds },
+            status: 'ACTIVE',
+          },
+          select: { studentId: true, schoolClassId: true },
+        });
+        const oldClassByStudentId = new Map(
+          priorPlacements.map((p) => [p.studentId, p.schoolClassId])
+        );
+
         for (const studentId of uniqueStudentIds) {
+          const oldClassId = oldClassByStudentId.get(studentId);
+          if (oldClassId && oldClassId !== schoolClass.id) {
+            await tx.enrollment.updateMany({
+              where: {
+                studentId,
+                status: 'ACTIVE',
+                course: { schoolClassId: oldClassId, termId: schoolClass.termId },
+              },
+              data: {
+                status: 'DROPPED',
+                droppedAt: movedNow,
+              },
+            });
+          }
+
           const placement = await tx.classPlacement.upsert({
             where: {
               studentId_termId: { studentId, termId: schoolClass.termId },
@@ -137,7 +166,7 @@ export async function POST(
             update: {
               schoolClassId: schoolClass.id,
               status: 'ACTIVE',
-              placedAt: new Date(),
+              placedAt: movedNow,
             },
             create: {
               schoolClassId: schoolClass.id,
@@ -202,7 +231,7 @@ export async function POST(
 
         return { placements, skippedStudents, enrolledCount };
       },
-      { timeout: 30000 }
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 }
     );
 
     await writeAuditLog({

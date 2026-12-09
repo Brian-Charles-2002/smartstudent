@@ -5,7 +5,7 @@ import {
   buildAdminAssistantSystemPrompt,
 } from '@/lib/admin/assistantContext';
 import { parseJsonBody } from '@/lib/admin/helpers';
-import { AIProviderError } from '@/lib/ai/errors';
+import { createNdjsonChatStream } from '@/lib/ai/ndjsonStream';
 import { type ChatHistoryTurn, type AIProvider, getAIProvider } from '@/lib/ai/provider';
 import { writeAuditLog } from '@/lib/audit';
 import { handleApiError, requireRole } from '@/lib/auth/guards';
@@ -136,50 +136,16 @@ export async function POST(req: Request): Promise<Response> {
         fastMode: true,
       });
 
-      const encoder = new TextEncoder();
-      const readable = new ReadableStream<Uint8Array>({
-        async start(controller) {
-          const emit = (payload: Record<string, unknown>) => {
-            controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
-          };
-
-          try {
-            let fullText = '';
-            for await (const delta of streamIterable) {
-              if (delta.length > 0) {
-                fullText += delta;
-                emit({ type: 'delta', text: delta });
-              }
-            }
-
-            const assistantText = fullText.trim();
-            if (!assistantText) {
-              throw new AIProviderError('AI provider returned an empty chat response.');
-            }
-
-            const saved = await saveConversationTurn({
-              adminId: admin.id,
-              userText: parsed.message,
-              assistantText,
-              currentPage: context.currentPage.path,
-              provider,
-            });
-
-            emit({
-              type: 'done',
-              userMessage: saved.userMessage,
-              assistantMessage: saved.assistantMessage,
-            });
-          } catch (err) {
-            const code =
-              err instanceof AIProviderError ? err.code : 'AI_PROVIDER_ERROR';
-            const message =
-              err instanceof Error ? err.message : 'AI streaming request failed.';
-            emit({ type: 'error', code, error: message });
-          } finally {
-            controller.close();
-          }
-        },
+      const readable = createNdjsonChatStream({
+        streamIterable,
+        persistTurn: (assistantText) =>
+          saveConversationTurn({
+            adminId: admin.id,
+            userText: parsed.message,
+            assistantText,
+            currentPage: context.currentPage.path,
+            provider,
+          }),
       });
 
       return new Response(readable, {

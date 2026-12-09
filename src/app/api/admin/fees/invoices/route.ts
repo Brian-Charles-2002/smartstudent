@@ -21,6 +21,10 @@ import { prisma } from '@/lib/db';
 
 const currencyQuerySchema = z.enum(CURRENCIES).optional();
 const statusQuerySchema = z.enum(INVOICE_STATUSES).optional();
+const invoicePaginationSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  offset: z.coerce.number().int().min(0).optional().default(0),
+});
 
 export async function GET(req: Request): Promise<NextResponse> {
   try {
@@ -34,6 +38,10 @@ export async function GET(req: Request): Promise<NextResponse> {
 
     const currency = currencyQuerySchema.parse(rawCurrency);
     const statusFilter = statusQuerySchema.parse(rawStatus);
+    const pagination = invoicePaginationSchema.parse({
+      limit: url.searchParams.get('limit') ?? undefined,
+      offset: url.searchParams.get('offset') ?? undefined,
+    });
     const now = new Date();
 
     const records = await prisma.studentInvoice.findMany({
@@ -52,8 +60,20 @@ export async function GET(req: Request): Promise<NextResponse> {
         (!currency || inv.currency === currency) &&
         (!statusFilter || inv.status === statusFilter)
     );
+    const total = filtered.length;
+    const paged =
+      pagination.limit !== undefined
+        ? filtered.slice(pagination.offset, pagination.offset + pagination.limit)
+        : filtered;
 
-    return NextResponse.json({ invoices: filtered, summary });
+    return NextResponse.json({
+      invoices: paged,
+      total,
+      summary,
+      ...(pagination.limit !== undefined
+        ? { limit: pagination.limit, offset: pagination.offset }
+        : {}),
+    });
   } catch (err) {
     return handleApiError(err);
   }
