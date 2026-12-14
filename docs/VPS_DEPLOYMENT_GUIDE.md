@@ -75,12 +75,14 @@ JWT_SECRET="<PASTE_GENERATED_JWT_SECRET>"
 COOKIE_SECURE="true"
 STORAGE_ROOT="/var/lib/edupulse/uploads"
 
+# Initial Admin bootstrap (used once by npm run db:seed; min 12 chars for password)
+INITIAL_ADMIN_EMAIL="admin@yourdomain.co.zw"
+INITIAL_ADMIN_NAME="School Administrator"
+INITIAL_ADMIN_PASSWORD="<STRONG_INITIAL_ADMIN_PASSWORD>"
+
 GEMINI_API_KEY="<YOUR_GEMINI_API_KEY>"
 GEMINI_MODEL="gemini-2.5-flash"
 GEMINI_FALLBACK_MODELS="gemini-3.8-flash,gemini-3.5-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite"
-
-# Hide demo login buttons in production
-NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS="false"
 ```
 
 ---
@@ -101,11 +103,13 @@ docker compose logs -f app
 
 The app container automatically runs `npx prisma migrate deploy` to create all PostgreSQL tables and then starts the web server on `127.0.0.1:3000`.
 
-*(Optional — initial school demo data ONLY if testing; omit on a live school deployment where you want a clean slate or bootstrap your real admin account instead):*
+Create your **only initial Admin account** (no dummy teachers, students, or sample school records are created):
 
 ```bash
 docker compose exec app npm run db:seed
 ```
+
+Once your Admin account is created and you have signed in, you can remove `INITIAL_ADMIN_PASSWORD` from `.env` (re-running `db:seed` is idempotent and never overwrites existing user passwords).
 
 ---
 
@@ -179,7 +183,9 @@ To run PostgreSQL locally on Windows/macOS/Linux with Docker Desktop:
    ```
 3. Point `.env` `DATABASE_URL` to your local PostgreSQL instance:
    ```env
-   DATABASE_URL="postgresql://edupulse:change-this-strong-db-password@localhost:5432/edupulse?schema=public"
+   POSTGRES_PASSWORD="<YOUR_LOCAL_DB_PASSWORD>"
+   DATABASE_URL="postgresql://edupulse:<YOUR_LOCAL_DB_PASSWORD>@localhost:5432/edupulse?schema=public"
+   JWT_SECRET="<YOUR_LOCAL_32_PLUS_CHAR_SECRET>"
    STORAGE_ROOT="./storage/uploads"
    COOKIE_SECURE="false"
    ```

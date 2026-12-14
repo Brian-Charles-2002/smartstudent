@@ -1281,7 +1281,7 @@ export default function AdminCoursesPage() {
                   required
                   value={termName}
                   onChange={(e) => setTermName(e.target.value)}
-                  placeholder="Term 1 2027"
+                  placeholder="Term name"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -1513,7 +1513,7 @@ export default function AdminCoursesPage() {
                           required
                           value={rolloverNewName}
                           onChange={(e) => setRolloverNewName(e.target.value)}
-                          placeholder="Term 1 2027"
+                          placeholder="Term name"
                           className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
@@ -1681,7 +1681,7 @@ export default function AdminCoursesPage() {
                     required
                     value={className}
                     onChange={(e) => setClassName(e.target.value)}
-                    placeholder="Form 1B"
+                    placeholder="Class name"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -1692,7 +1692,7 @@ export default function AdminCoursesPage() {
                     required
                     value={classStream}
                     onChange={(e) => setClassStream(e.target.value)}
-                    placeholder="East / B / Science"
+                    placeholder="Stream or section"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -2063,7 +2063,7 @@ export default function AdminCoursesPage() {
                     required
                     value={courseCode}
                     onChange={(e) => setCourseCode(e.target.value)}
-                    placeholder="F2A-SCI"
+                    placeholder="Subject code"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -2095,7 +2095,7 @@ export default function AdminCoursesPage() {
                     required
                     value={courseTitle}
                     onChange={(e) => setCourseTitle(e.target.value)}
-                    placeholder="Form 2A Integrated Science"
+                    placeholder="Course title"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -2107,7 +2107,7 @@ export default function AdminCoursesPage() {
                     type="text"
                     value={courseSubjectName}
                     onChange={(e) => setCourseSubjectName(e.target.value)}
-                    placeholder="Integrated Science"
+                    placeholder="Subject name"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>

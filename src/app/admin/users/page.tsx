@@ -92,11 +92,8 @@ interface CsvImportResponse extends ApiErrorPayload {
   previewRows: CsvPreviewRow[];
 }
 
-const SAMPLE_STUDENT_CSV = [
-  'name,email,studentNumber,gradeLevel,scholarType,boardingHouse,guardianName,guardianEmail,guardianPhone,emergencyContact,password',
-  'Farisai Chikomo,farisai.chikomo@edupulse.local,ZIM-2026-101,FORM_1,DAY,,Rumbidzai Chikomo,rumbidzai.chikomo@zimmail.local,+263772101010,Rumbidzai Chikomo (+263712101010),DemoPass123!',
-  'Tafara Ncube,tafara.ncube@edupulse.local,ZIM-2026-102,FORM_3,BOARDING,Nyanga House,Bhekinkosi Ncube,b.ncube@zimmail.local,+263773202020,Bhekinkosi Ncube (+263713202020),DemoPass123!',
-].join('\n');
+const STUDENT_CSV_TEMPLATE =
+  'name,email,studentNumber,gradeLevel,scholarType,boardingHouse,guardianName,guardianEmail,guardianPhone,emergencyContact,password';
 
 const ROLE_BADGE_CLASS: Record<Role, string> = {
   ADMIN: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
@@ -501,12 +498,14 @@ export default function AdminUsersPage() {
     reader.readAsText(file);
   }
 
-  function handleDownloadSampleCsv() {
-    const blob = new Blob([SAMPLE_STUDENT_CSV], { type: 'text/csv;charset=utf-8' });
+  function handleDownloadCsvTemplate() {
+    const blob = new Blob([`${STUDENT_CSV_TEMPLATE}\n`], {
+      type: 'text/csv;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'zim-students-import-template.csv';
+    link.download = 'students-import-template.csv';
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -654,7 +653,7 @@ export default function AdminUsersPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, email, or student number (ZIM-2026-...)..."
+            placeholder="Search by name, email, or student number..."
             aria-label="Search users"
             className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
           />
@@ -913,7 +912,7 @@ export default function AdminUsersPage() {
                     required
                     value={createName}
                     onChange={(e) => setCreateName(e.target.value)}
-                    placeholder="Tendai Moyo"
+                    placeholder="Full name"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -924,7 +923,7 @@ export default function AdminUsersPage() {
                     required
                     value={createEmail}
                     onChange={(e) => setCreateEmail(e.target.value)}
-                    placeholder="tendai.moyo@edupulse.local"
+                    placeholder="name@school.edu"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -993,7 +992,7 @@ export default function AdminUsersPage() {
                         type="text"
                         value={createStudentNumber}
                         onChange={(e) => setCreateStudentNumber(e.target.value)}
-                        placeholder="ZIM-2026-099"
+                        placeholder="Student ID number"
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1041,7 +1040,9 @@ export default function AdminUsersPage() {
                         value={createBoardingHouse}
                         onChange={(e) => setCreateBoardingHouse(e.target.value)}
                         placeholder={
-                          createScholarType === 'BOARDING' ? 'Nyanga House' : 'Day scholar'
+                          createScholarType === 'BOARDING'
+                            ? 'Boarding house name'
+                            : 'Not applicable (day scholar)'
                         }
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
                       />
@@ -1057,7 +1058,7 @@ export default function AdminUsersPage() {
                         type="text"
                         value={createGuardianName}
                         onChange={(e) => setCreateGuardianName(e.target.value)}
-                        placeholder="Grace Moyo"
+                        placeholder="Guardian full name"
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1069,7 +1070,7 @@ export default function AdminUsersPage() {
                         type="text"
                         value={createGuardianPhone}
                         onChange={(e) => setCreateGuardianPhone(e.target.value)}
-                        placeholder="+263772000111"
+                        placeholder="+263..."
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1084,7 +1085,7 @@ export default function AdminUsersPage() {
                         type="email"
                         value={createGuardianEmail}
                         onChange={(e) => setCreateGuardianEmail(e.target.value)}
-                        placeholder="guardian@zimmail.local"
+                        placeholder="guardian@example.com"
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1096,7 +1097,7 @@ export default function AdminUsersPage() {
                         type="text"
                         value={createEmergencyContact}
                         onChange={(e) => setCreateEmergencyContact(e.target.value)}
-                        placeholder="Grace Moyo (+263712000111)"
+                        placeholder="Contact name and phone number"
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1230,7 +1231,7 @@ export default function AdminUsersPage() {
                         required={Boolean(editingUser.studentProfile)}
                         value={editStudentNumber}
                         onChange={(e) => setEditStudentNumber(e.target.value)}
-                        placeholder="ZIM-2026-..."
+                        placeholder="Student ID number"
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1292,7 +1293,7 @@ export default function AdminUsersPage() {
                         value={editBoardingHouse}
                         onChange={(e) => setEditBoardingHouse(e.target.value)}
                         placeholder={
-                          editScholarType === 'BOARDING' ? 'Nyanga House / Matopos House' : 'N/A'
+                          editScholarType === 'BOARDING' ? 'Boarding house name' : 'N/A'
                         }
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
                       />
@@ -1319,7 +1320,7 @@ export default function AdminUsersPage() {
                         type="text"
                         value={editGuardianPhone}
                         onChange={(e) => setEditGuardianPhone(e.target.value)}
-                        placeholder="+26377..."
+                        placeholder="+263..."
                         className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                       />
                     </div>
@@ -1485,17 +1486,17 @@ export default function AdminUsersPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setCsvText(SAMPLE_STUDENT_CSV);
+                      setCsvText(`${STUDENT_CSV_TEMPLATE}\n`);
                       setImportResult(null);
                       setImportError(null);
                     }}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    Load Sample Rows
+                    Insert Header Row
                   </button>
                   <button
                     type="button"
-                    onClick={handleDownloadSampleCsv}
+                    onClick={handleDownloadCsvTemplate}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Download className="h-3.5 w-3.5" />

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { signSessionToken, SESSION_COOKIE_NAME, Role } from '@/lib/auth/session';
 import { GET as overviewGET } from '@/app/api/admin/overview/route';
 import { GET as templatesGET, POST as templatesPOST } from '@/app/api/admin/fees/templates/route';

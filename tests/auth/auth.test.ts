@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { z } from 'zod';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
-import { seedDatabase, DEMO_PASSWORD } from '../../prisma/seed';
+import { seedDatabase, DEMO_PASSWORD } from '../fixtures/seedTestDatabase';
 import { POST as loginPOST } from '@/app/api/auth/login/route';
 import { POST as logoutPOST } from '@/app/api/auth/logout/route';
 import { GET as meGET } from '@/app/api/auth/me/route';

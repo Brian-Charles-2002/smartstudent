@@ -1,5 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import nextConfig from '../../next.config';
+import { validateInitialAdminPassword } from '../../prisma/seed';
 import { POST as adminImportPOST } from '@/app/api/admin/users/import/route';
 import { GET as healthGET } from '@/app/api/health/route';
 import { createNdjsonChatStream } from '@/lib/ai/ndjsonStream';
@@ -11,7 +14,7 @@ import {
   recordLoginFailure,
   resetAllRateLimits,
 } from '@/lib/auth/rateLimit';
-import { isSecureCookie } from '@/lib/auth/session';
+import { isSecureCookie, validateJwtSecretForProduction } from '@/lib/auth/session';
 import { prisma } from '@/lib/db';
 import {
   getSchoolCurrentHm,
@@ -43,7 +46,7 @@ describe('Red-Team Hardening Regression Suite (Tiers 1-3)', () => {
   });
 
   it('Tier 2: enforces sliding-window login rate limits and clears bucket on success', () => {
-    const key = '127.0.0.1:admin@edupulse.local';
+    const key = '127.0.0.1:admin@school.test';
     const base = 1_700_000_000_000;
 
     for (let i = 0; i < 10; i += 1) {
@@ -162,7 +165,7 @@ describe('Red-Team Hardening Regression Suite (Tiers 1-3)', () => {
     // CSV import payload cap (> 512 KB -> 400)
     vi.spyOn(authGuards, 'requireRole').mockResolvedValue({
       id: 'admin-1',
-      email: 'admin@edupulse.local',
+      email: 'admin@school.test',
       name: 'Admin',
       role: 'ADMIN',
       isActive: true,
@@ -189,5 +192,49 @@ describe('Red-Team Hardening Regression Suite (Tiers 1-3)', () => {
     const badHealth = await healthGET();
     expect(badHealth.status).toBe(503);
     expect((await badHealth.json()).status).toBe('degraded');
+  });
+
+  it('Production readiness: enforces strong admin bootstrap passwords, strong JWT secrets, and zero demo data in production artifacts', () => {
+    expect(() => validateInitialAdminPassword('DemoPass123!', true)).toThrow(/weak or demo/i);
+    expect(() => validateInitialAdminPassword('shortpass', true)).toThrow(/at least 12/i);
+    expect(() => validateInitialAdminPassword('SchoolAdmin#2026!', true)).not.toThrow();
+
+    expect(() => validateJwtSecretForProduction(undefined)).toThrow(/must be set/i);
+    expect(() => validateJwtSecretForProduction('too-short-secret')).toThrow(/at least 32/i);
+    expect(() =>
+      validateJwtSecretForProduction('edupulse-local-dev-jwt-secret-change-me')
+    ).toThrow(/placeholder or development/i);
+    expect(() =>
+      validateJwtSecretForProduction(
+        'replace-with-a-long-random-secret-for-local-dev'
+      )
+    ).toThrow(/placeholder or development/i);
+    expect(
+      validateJwtSecretForProduction('a'.repeat(64))
+    ).toBe('a'.repeat(64));
+
+    const root = process.cwd();
+    const filesToCheck = [
+      'src/app/login/page.tsx',
+      'src/app/admin/users/page.tsx',
+      'prisma/seed.ts',
+      'docker-compose.yml',
+      'Dockerfile',
+      '.env.example',
+    ];
+    const forbiddenPatterns = [
+      /DemoPass123/i,
+      /DEMO_ACCOUNTS/,
+      /SHOW_DEMO_ACCOUNTS/,
+      /@edupulse\.local/i,
+      /@zimmail\.local/i,
+    ];
+
+    for (const relPath of filesToCheck) {
+      const content = fs.readFileSync(path.join(root, relPath), 'utf8');
+      for (const pattern of forbiddenPatterns) {
+        expect(content, `${relPath} matched ${pattern}`).not.toMatch(pattern);
+      }
+    }
   });
 });

@@ -1,87 +1,89 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { seedDatabase, DEMO_PASSWORD } from '../../prisma/seed';
+import { seedDatabase, validateInitialAdminPassword } from '../../prisma/seed';
 
-describe('seedDatabase', () => {
-  it('seeds exact Zimbabwean demo entities idempotently across repeated runs', async () => {
-    await seedDatabase(prisma);
-    await seedDatabase(prisma);
+describe('seedDatabase (initial admin only)', () => {
+  beforeEach(async () => {
+    await prisma.auditLog.deleteMany();
+    await prisma.aIInsight.deleteMany();
+    await prisma.invoicePayment.deleteMany();
+    await prisma.studentInvoice.deleteMany();
+    await prisma.feeTemplate.deleteMany();
+    await prisma.termReportRemark.deleteMany();
+    await prisma.approvalRequest.deleteMany();
+    await prisma.announcement.deleteMany();
+    await prisma.scheduleSlot.deleteMany();
+    await prisma.room.deleteMany();
+    await prisma.attendanceRecord.deleteMany();
+    await prisma.homeroomAttendanceRecord.deleteMany();
+    await prisma.studentConductNote.deleteMany();
+    await prisma.submission.deleteMany();
+    await prisma.assignment.deleteMany();
+    await prisma.enrollment.deleteMany();
+    await prisma.course.deleteMany();
+    await prisma.classPlacement.deleteMany();
+    await prisma.schoolClass.deleteMany();
+    await prisma.term.deleteMany();
+    await prisma.studentProfile.deleteMany();
+    await prisma.user.deleteMany();
+  });
 
-    const activeTerms = await prisma.term.findMany({ where: { isActive: true } });
-    expect(activeTerms).toHaveLength(1);
-    expect(activeTerms[0]).toMatchObject({
-      name: 'Term 3 2026',
-      academicYear: 2026,
-      termNumber: 3,
+  it('creates ONLY the initial ADMIN user and zero dummy records, idempotently preserving existing passwords', async () => {
+    const firstRun = await seedDatabase(prisma, {
+      email: 'head@school.zw',
+      name: 'School Head',
+      password: 'StrongInitialPassword!2026',
+      nodeEnv: 'production',
     });
+
+    expect(firstRun.created).toBe(true);
+    expect(firstRun.email).toBe('head@school.zw');
 
     expect(await prisma.user.count({ where: { role: 'ADMIN' } })).toBe(1);
-    expect(await prisma.user.count({ where: { role: 'TEACHER' } })).toBe(4);
-    expect(await prisma.user.count({ where: { role: 'STUDENT' } })).toBe(16);
-    expect(await prisma.schoolClass.count()).toBe(5);
-    expect(await prisma.studentProfile.count()).toBe(16);
-    expect(await prisma.classPlacement.count()).toBe(16);
-    expect(await prisma.course.count()).toBe(12);
-    expect(await prisma.assignment.count()).toBeGreaterThanOrEqual(48);
-    expect(await prisma.attendanceRecord.count()).toBeGreaterThanOrEqual(600);
-    expect(await prisma.room.count()).toBe(4);
-    expect(await prisma.scheduleSlot.count()).toBe(24);
-    expect(await prisma.announcement.count()).toBe(3);
-    expect(await prisma.approvalRequest.count({ where: { status: 'PENDING' } })).toBe(3);
-    expect(await prisma.feeTemplate.count()).toBe(4);
-    expect(await prisma.studentInvoice.count()).toBe(40);
+    expect(await prisma.user.count({ where: { role: 'TEACHER' } })).toBe(0);
+    expect(await prisma.user.count({ where: { role: 'STUDENT' } })).toBe(0);
+    expect(await prisma.term.count()).toBe(0);
+    expect(await prisma.schoolClass.count()).toBe(0);
+    expect(await prisma.course.count()).toBe(0);
+    expect(await prisma.room.count()).toBe(0);
+    expect(await prisma.scheduleSlot.count()).toBe(0);
+    expect(await prisma.announcement.count()).toBe(0);
+    expect(await prisma.approvalRequest.count()).toBe(0);
+    expect(await prisma.feeTemplate.count()).toBe(0);
+    expect(await prisma.studentInvoice.count()).toBe(0);
 
-    const invoiceStatuses = await prisma.studentInvoice.groupBy({
-      by: ['status'],
-      _count: { _all: true },
+    // Re-running with another password must NOT overwrite the existing admin's password
+    const secondRun = await seedDatabase(prisma, {
+      email: 'head@school.zw',
+      name: 'School Head',
+      password: 'DifferentPassword!9999',
+      nodeEnv: 'production',
     });
-    const statusSet = new Set(invoiceStatuses.map((s) => s.status));
-    expect(statusSet).toEqual(new Set(['PAID', 'PARTIAL', 'UNPAID', 'OVERDUE']));
+    expect(secondRun.created).toBe(false);
 
-    const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'admin@edupulse.local' } });
-    expect(await bcrypt.compare(DEMO_PASSWORD, admin.passwordHash)).toBe(true);
-  }, 15000);
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'head@school.zw' } });
+    expect(await bcrypt.compare('StrongInitialPassword!2026', admin.passwordHash)).toBe(true);
+    expect(await bcrypt.compare('DifferentPassword!9999', admin.passwordHash)).toBe(false);
+  });
 
-  it('allows reusing a course code in a different term while rejecting duplicates in the same term', async () => {
-    const activeTerm = await prisma.term.findFirstOrThrow({ where: { isActive: true } });
-    const teacher = await prisma.user.findFirstOrThrow({ where: { role: 'TEACHER' } });
-    const pastTerm = await prisma.term.create({
-      data: {
-        name: 'Term 1 2025',
-        academicYear: 2025,
-        termNumber: 1,
-        startDate: new Date('2025-01-14'),
-        endDate: new Date('2025-04-10'),
-        isActive: false,
-      },
-    });
-    const reused = await prisma.course.create({
-      data: {
-        code: 'G6E-MATH',
-        title: 'Grade 6 Mathematics (Past)',
-        subjectName: 'Mathematics',
-        department: 'Primary Core',
-        description: 'Past term',
-        termId: pastTerm.id,
-        teacherId: teacher.id,
-      },
-    });
-    expect(reused.code).toBe('G6E-MATH');
+  it('rejects missing or weak INITIAL_ADMIN_PASSWORD in production', async () => {
     await expect(
-      prisma.course.create({
-        data: {
-          code: 'G6E-MATH',
-          title: 'Duplicate',
-          subjectName: 'Mathematics',
-          department: 'Primary Core',
-          description: 'Dup',
-          termId: activeTerm.id,
-          teacherId: teacher.id,
-        },
+      seedDatabase(prisma, {
+        email: 'head@school.zw',
+        nodeEnv: 'production',
       })
-    ).rejects.toThrow();
-    await prisma.course.delete({ where: { id: reused.id } });
-    await prisma.term.delete({ where: { id: pastTerm.id } });
+    ).rejects.toThrow(/INITIAL_ADMIN_PASSWORD/i);
+
+    await expect(
+      seedDatabase(prisma, {
+        email: 'head@school.zw',
+        password: 'short',
+        nodeEnv: 'production',
+      })
+    ).rejects.toThrow(/at least 12 characters/i);
+
+    expect(() => validateInitialAdminPassword('DemoPass123!', true)).toThrow(/weak or demo/i);
+    expect(() => validateInitialAdminPassword('ValidStrongPass2026!', true)).not.toThrow();
   });
 });

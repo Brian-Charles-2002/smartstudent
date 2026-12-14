@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { parseCsvText } from '@/lib/admin/csv';
 import { Role, SESSION_COOKIE_NAME, signSessionToken } from '@/lib/auth/session';
 import {

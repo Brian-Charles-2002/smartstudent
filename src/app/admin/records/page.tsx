@@ -285,7 +285,7 @@ export default function AdminRecordsPage() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search scholar or ZIM-2026-..."
+                placeholder="Search by scholar name or student number..."
                 aria-label="Search scholars"
                 className="rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
               />

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { signSessionToken, SESSION_COOKIE_NAME, type Role } from '@/lib/auth/session';
 import * as aiProviderModule from '@/lib/ai/provider';
 import { AIProviderError } from '@/lib/ai/errors';
@@ -723,7 +723,7 @@ describe('Announcements API + AI Notice Drafting', () => {
     });
     createdCourseIds.push(secCourse.id);
 
-    // Inactive-term SECONDARY class where teacherHomeroomOnly was classTeacherId — must NOT grant SECONDARY access!
+    // Inactive-term SECONDARY class where teacherHomeroomOnly was classTeacherId â€” must NOT grant SECONDARY access!
     const pastSecondaryClass = await prisma.schoolClass.create({
       data: {
         name: `Form 1 Past ${Date.now()}`,

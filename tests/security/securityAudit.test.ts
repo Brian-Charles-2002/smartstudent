@@ -1,6 +1,6 @@
 import { SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { GET as adminAuditLogsGET } from '@/app/api/admin/audit-logs/route';
 import { GET as adminFeesInvoicesGET } from '@/app/api/admin/fees/invoices/route';
 import { GET as adminOverviewGET } from '@/app/api/admin/overview/route';

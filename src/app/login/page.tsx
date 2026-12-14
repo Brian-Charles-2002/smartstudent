@@ -3,19 +3,14 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   GraduationCap,
   Lock,
   Mail,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import type { Role } from '@/lib/auth/session';
-
-const SHOW_DEMO_ACCOUNTS = process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS === 'true';
 
 const ROLE_HOME: Record<Role, string> = {
   ADMIN: '/admin',
@@ -23,70 +18,11 @@ const ROLE_HOME: Record<Role, string> = {
   STUDENT: '/student',
 };
 
-const DEMO_ACCOUNTS: Array<{
-  role: Role;
-  label: string;
-  name: string;
-  email: string;
-  password: string;
-  badgeClass: string;
-}> = [
-  {
-    role: 'ADMIN',
-    label: 'School Head / Admin',
-    name: 'Mrs. Rudo Chimonyo',
-    email: 'admin@edupulse.local',
-    password: 'DemoPass123!',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  },
-  {
-    role: 'TEACHER',
-    label: 'Teacher · Form 4 Sci',
-    name: 'Mr. Farai Chikwanda',
-    email: 'mr.chikwanda@edupulse.local',
-    password: 'DemoPass123!',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  },
-  {
-    role: 'TEACHER',
-    label: 'Teacher · Upper 6',
-    name: 'Ms. Nomsa Dube',
-    email: 'ms.dube@edupulse.local',
-    password: 'DemoPass123!',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  },
-  {
-    role: 'STUDENT',
-    label: 'Student · Grade 6 East',
-    name: 'Tendai Mupfumi',
-    email: 'student1@edupulse.local',
-    password: 'DemoPass123!',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-  },
-  {
-    role: 'STUDENT',
-    label: 'Boarder · Grade 6 East',
-    name: 'Rumbidzai Sibanda',
-    email: 'student2@edupulse.local',
-    password: 'DemoPass123!',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-  },
-  {
-    role: 'STUDENT',
-    label: 'Student · Form 4 Sci',
-    name: 'Takudzwa Mazorodze',
-    email: 'student9@edupulse.local',
-    password: 'DemoPass123!',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-  },
-];
-
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [demoOpen, setDemoOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,12 +57,6 @@ export default function LoginPage() {
     } finally {
       setSubmitting(false);
     }
-  }
-
-  function fillDemoAccount(demoEmail: string, demoPassword: string) {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError(null);
   }
 
   return (
@@ -172,7 +102,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@edupulse.local"
+                  placeholder="Enter your school email"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3.5 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
                 />
               </div>
@@ -218,55 +148,6 @@ export default function LoginPage() {
               {submitting ? 'Signing in...' : 'Sign in'}
             </button>
           </form>
-
-          {SHOW_DEMO_ACCOUNTS ? (
-            <div className="mt-6 border-t border-slate-200 pt-5">
-              <button
-                type="button"
-                onClick={() => setDemoOpen((prev) => !prev)}
-                aria-expanded={demoOpen}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
-              >
-                <span className="flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-                  Demo Accounts
-                </span>
-                {demoOpen ? (
-                  <ChevronUp className="h-4 w-4 text-slate-500" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-slate-500" />
-                )}
-              </button>
-
-              {demoOpen ? (
-                <div className="mt-3 space-y-2">
-                  <p className="text-[11px] text-slate-500">
-                    Click a role to populate credentials, then click Sign in.
-                  </p>
-                  <div className="grid gap-2">
-                    {DEMO_ACCOUNTS.map((account) => (
-                      <button
-                        key={account.email}
-                        type="button"
-                        onClick={() => fillDemoAccount(account.email, account.password)}
-                        className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition hover:border-indigo-300 hover:bg-indigo-50/40"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-slate-900">{account.name}</p>
-                          <p className="truncate text-[11px] text-slate-500">{account.email}</p>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${account.badgeClass}`}
-                        >
-                          {account.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
         </div>
       </div>
     </div>

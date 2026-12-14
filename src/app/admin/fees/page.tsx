@@ -861,7 +861,7 @@ export default function AdminFeesPage() {
                   required
                   value={tplTitle}
                   onChange={(e) => setTplTitle(e.target.value)}
-                  placeholder="Term 3 Secondary Tuition Fee"
+                  placeholder="Fee template title"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -887,7 +887,7 @@ export default function AdminFeesPage() {
                     required
                     value={tplAmount}
                     onChange={(e) => setTplAmount(e.target.value)}
-                    placeholder="450.00"
+                    placeholder="0.00"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -1040,7 +1040,7 @@ export default function AdminFeesPage() {
                   required
                   value={invTitle}
                   onChange={(e) => setInvTitle(e.target.value)}
-                  placeholder="ZIMSEC O-Level Exam Registration Fee"
+                  placeholder="Invoice description"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -1093,7 +1093,7 @@ export default function AdminFeesPage() {
                     required
                     value={invAmount}
                     onChange={(e) => setInvAmount(e.target.value)}
-                    placeholder="85.00"
+                    placeholder="0.00"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -1205,7 +1205,7 @@ export default function AdminFeesPage() {
                     type="text"
                     value={payReference}
                     onChange={(e) => setPayReference(e.target.value)}
-                    placeholder="ECO-981234"
+                    placeholder="Receipt or transaction reference"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -1219,7 +1219,7 @@ export default function AdminFeesPage() {
                   type="text"
                   value={payNote}
                   onChange={(e) => setPayNote(e.target.value)}
-                  placeholder="Paid by guardian at bursar office"
+                  placeholder="Optional payment note"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>

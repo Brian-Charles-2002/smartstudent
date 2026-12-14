@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import {
   DELETE as coachChatDELETE,
   GET as coachChatGET,

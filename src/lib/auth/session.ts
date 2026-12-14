@@ -13,15 +13,36 @@ export interface SessionPayload {
   role: Role;
 }
 
+const FORBIDDEN_JWT_SECRETS = new Set([
+  DEV_FALLBACK_SECRET,
+  'replace-with-a-long-random-secret-for-local-dev',
+  'change-me',
+  'secret',
+]);
+
 let warnedMissingSecret = false;
 
+export function validateJwtSecretForProduction(secret: string | undefined): string {
+  const trimmed = secret?.trim() ?? '';
+  if (!trimmed) {
+    throw new Error('JWT_SECRET must be set in production');
+  }
+  if (trimmed.length < 32) {
+    throw new Error('JWT_SECRET must be at least 32 characters in production');
+  }
+  if (FORBIDDEN_JWT_SECRETS.has(trimmed.toLowerCase())) {
+    throw new Error('JWT_SECRET cannot use a placeholder or development fallback value');
+  }
+  return trimmed;
+}
+
 function getJwtSecret(): Uint8Array {
+  if (process.env.NODE_ENV === 'production' && !process.env.VITEST) {
+    return new TextEncoder().encode(validateJwtSecretForProduction(process.env.JWT_SECRET));
+  }
   const configured = process.env.JWT_SECRET?.trim();
   if (configured) {
     return new TextEncoder().encode(configured);
-  }
-  if (process.env.NODE_ENV === 'production' && !process.env.VITEST) {
-    throw new Error('JWT_SECRET must be set in production');
   }
   if (!warnedMissingSecret) {
     warnedMissingSecret = true;

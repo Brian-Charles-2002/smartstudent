@@ -945,7 +945,7 @@ export function TeacherDashboardClient({
                               [card.student.id]: event.target.value,
                             }))
                           }
-                          placeholder="Enter Term 3 homeroom report card remark for this scholar..."
+                          placeholder="Enter homeroom report card remark for this scholar..."
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
                         />
                         <button

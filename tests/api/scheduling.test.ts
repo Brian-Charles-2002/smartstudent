@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma } from '@/lib/db';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { signSessionToken, SESSION_COOKIE_NAME, Role } from '@/lib/auth/session';
 import {
   slotsOverlap,

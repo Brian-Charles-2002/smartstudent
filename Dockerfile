@@ -10,11 +10,9 @@ FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-ARG NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=false
-ENV NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS=$NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS
 ENV NEXT_TELEMETRY_DISABLED=1
-# Build-time placeholder so Next build can load Prisma client without connecting to DB
-ENV DATABASE_URL="postgresql://edupulse:placeholder@localhost:5432/edupulse?schema=public"
+# Build-only dummy DSN so Next build can load Prisma client without connecting to DB (overridden at container runtime)
+ENV DATABASE_URL="postgresql://build:build@localhost:5432/build?schema=public"
 RUN npx prisma generate
 RUN npm run build
 

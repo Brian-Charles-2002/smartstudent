@@ -499,7 +499,7 @@ export default function AdminAnnouncementsPage() {
                   type="text"
                   value={aiTopic}
                   onChange={(e) => setAiTopic(e.target.value)}
-                  placeholder="Topic (e.g. Term 3 ZIMSEC exam prep & boarding exeat weekend)"
+                  placeholder="Topic (e.g. exam schedule, assembly, or parent notice)"
                   className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
                 />
                 <button
@@ -601,7 +601,7 @@ export default function AdminAnnouncementsPage() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Term 3 ZIMSEC Consultation & Assembly Notice"
+                  placeholder="Announcement title"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>

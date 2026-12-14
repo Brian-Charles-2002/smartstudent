@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '@/lib/db';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { SESSION_COOKIE_NAME, signSessionToken, type Role } from '@/lib/auth/session';
 import { requireOwnedCourse } from '@/lib/teacher/guards';
 import { GET as teacherCoursesGET } from '@/app/api/teacher/courses/route';

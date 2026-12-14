@@ -826,7 +826,7 @@ export default function AdminSchedulePage() {
                     required
                     value={roomCode}
                     onChange={(e) => setRoomCode(e.target.value)}
-                    placeholder="SCI-LAB-1"
+                    placeholder="Room code"
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -851,7 +851,7 @@ export default function AdminSchedulePage() {
                   required
                   value={roomName}
                   onChange={(e) => setRoomName(e.target.value)}
-                  placeholder="Senior Physics Laboratory"
+                  placeholder="Room name"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -865,7 +865,7 @@ export default function AdminSchedulePage() {
                   required
                   value={roomBuilding}
                   onChange={(e) => setRoomBuilding(e.target.value)}
-                  placeholder="Science Block"
+                  placeholder="Building or block"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>

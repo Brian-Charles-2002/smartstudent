@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase } from '../fixtures/seedTestDatabase';
 import { POST as assignmentCreatePOST } from '@/app/api/teacher/courses/[courseId]/assignments/route';
 import {
   DELETE as assignmentDELETE,
