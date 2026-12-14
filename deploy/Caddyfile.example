@@ -1,0 +1,12 @@
+# Example Caddyfile for EduPulse on a Hostinger KVM VPS
+# Replace portal.yourschool.co.zw with your domain whose DNS A record points to the VPS IPv4.
+
+portal.yourschool.co.zw {
+    encode zstd gzip
+
+    request_body {
+        max_size 25MB
+    }
+
+    reverse_proxy 127.0.0.1:3000
+}
