@@ -83,6 +83,10 @@ INITIAL_ADMIN_PASSWORD="<STRONG_INITIAL_ADMIN_PASSWORD>"
 GEMINI_API_KEY="<YOUR_GEMINI_API_KEY>"
 GEMINI_MODEL="gemini-2.5-flash"
 GEMINI_FALLBACK_MODELS="gemini-3.8-flash,gemini-3.5-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite"
+
+# Optional: NVIDIA NIM provider (OpenAI-compatible API from build.nvidia.com)
+# NVIDIA_API_KEY="nvapi-..."
+# NVIDIA_MODEL="qwen/qwen4-35b-a3b"
 ```
 
 ---

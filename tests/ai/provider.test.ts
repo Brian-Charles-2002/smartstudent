@@ -533,6 +533,85 @@ describe('AIProvider layer', () => {
     ]);
   });
 
+  it('auto-detects and runs the nvidia NIM provider through the OpenAI-compatible client', async () => {
+    async function* nvidiaStream() {
+      yield { choices: [{ delta: { content: 'NIM ' } }] };
+      yield { choices: [{ delta: { content: 'stream' } }] };
+    }
+    const fakeNvidia = {
+      chat: {
+        completions: {
+          create: vi.fn().mockImplementation(async (args: { stream?: boolean }) => {
+            if (args.stream) return nvidiaStream();
+            return { choices: [{ message: { content: '{"summary":"NIM ok","items":["Loops"]}' } }] };
+          }),
+        },
+      },
+    };
+    const provider = createAIProvider(
+      { NVIDIA_API_KEY: 'nvapi-test' },
+      { nvidia: fakeNvidia as never }
+    );
+    expect(provider.providerName).toBe('nvidia');
+    expect(provider.modelName).toBe('qwen/qwen4-35b-a3b');
+
+    const parsed = await provider.generateStructuredJSON({
+      systemPrompt: 'Return JSON',
+      userPrompt: 'Analyze',
+      schema: SampleSchema,
+    });
+    expect(parsed).toEqual({ summary: 'NIM ok', items: ['Loops'] });
+    expect(fakeNvidia.chat.completions.create).toHaveBeenCalledWith({
+      model: 'qwen/qwen4-35b-a3b',
+      messages: [
+        { role: 'system', content: 'Return JSON' },
+        { role: 'user', content: 'Analyze' },
+      ],
+    });
+
+    const reply = await provider.generateChatResponse({
+      systemPrompt: 'Coach',
+      history: [{ role: 'USER', content: 'Hi' }],
+      userMessage: 'Next?',
+    });
+    expect(typeof reply).toBe('string');
+
+    const chunks: string[] = [];
+    for await (const chunk of provider.generateChatStream!({
+      systemPrompt: 'Coach',
+      history: [],
+      userMessage: 'Stream?',
+    })) {
+      chunks.push(chunk);
+    }
+    expect(chunks).toEqual(['NIM ', 'stream']);
+  });
+
+  it('requires NVIDIA_API_KEY when AI_PROVIDER is set to nvidia and reports NVIDIA errors with its label', async () => {
+    expect(() =>
+      createAIProvider({ AI_PROVIDER: 'nvidia', GEMINI_API_KEY: 'gem-test' })
+    ).toThrowError(AIConfigError);
+
+    const fakeNvidia = {
+      chat: {
+        completions: {
+          create: vi.fn().mockRejectedValue(new Error('bad model')),
+        },
+      },
+    };
+    const provider = createAIProvider(
+      { AI_PROVIDER: 'nvidia', NVIDIA_API_KEY: 'nvapi-test' },
+      { nvidia: fakeNvidia as never, retryDelayMs: 0 }
+    );
+    await expect(
+      provider.generateChatResponse({ systemPrompt: 'Coach', history: [], userMessage: 'Hi' })
+    ).rejects.toMatchObject({
+      status: 502,
+      code: 'AI_PROVIDER_ERROR',
+      message: expect.stringContaining('NVIDIA NIM request failed'),
+    });
+  });
+
   it('stripJsonFences handles fenced and unfenced JSON cleanly', () => {
     expect(stripJsonFences('  ```json\r\n{"a":1}\r\n```  ')).toBe('{"a":1}');
     expect(stripJsonFences('```\n{"a":1}\n```')).toBe('{"a":1}');

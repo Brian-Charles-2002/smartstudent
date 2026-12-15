@@ -101,6 +101,7 @@ if [ ! -f "${PROJECT_DIR}/.env" ]; then
 
   read -r -p "Gemini API key (optional, press Enter to skip): " GEMINI_KEY
   read -r -p "OpenAI API key (optional, press Enter to skip): " OPENAI_KEY
+  read -r -p "NVIDIA NIM API key (optional, press Enter to skip): " NVIDIA_KEY
 
   POSTGRES_PASS="$(openssl rand -hex 24)"
   JWT_SEC="$(openssl rand -hex 32)"
@@ -122,10 +123,12 @@ if [ ! -f "${PROJECT_DIR}/.env" ]; then
     printf 'GEMINI_MODEL="gemini-2.5-flash"\n'
     printf 'OPENAI_API_KEY=%s\n' "$(escape_env_value "${OPENAI_KEY}")"
     printf 'OPENAI_MODEL="gpt-4o-mini"\n'
+    printf 'NVIDIA_API_KEY=%s\n' "$(escape_env_value "${NVIDIA_KEY}")"
+    printf 'NVIDIA_MODEL="qwen/qwen4-35b-a3b"\n'
   } > "${PROJECT_DIR}/.env"
 
   chmod 600 "${PROJECT_DIR}/.env"
-  unset ADMIN_PASSWORD ADMIN_PASSWORD_CONFIRM POSTGRES_PASS JWT_SEC GEMINI_KEY OPENAI_KEY
+  unset ADMIN_PASSWORD ADMIN_PASSWORD_CONFIRM POSTGRES_PASS JWT_SEC GEMINI_KEY OPENAI_KEY NVIDIA_KEY
 else
   echo "=== [5/7] Existing .env found; preserving current configuration ==="
   chmod 600 "${PROJECT_DIR}/.env"

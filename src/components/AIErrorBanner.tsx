@@ -72,8 +72,9 @@ export function AIErrorBanner({ errorCode, message, onRetry }: AIErrorBannerProp
               <p className="font-medium text-slate-900">How to enable real AI insights:</p>
               <ol className="mt-1 list-inside list-decimal space-y-0.5">
                 <li>
-                  Add <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">GEMINI_API_KEY</code>{' '}
-                  or <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">OPENAI_API_KEY</code>{' '}
+                  Add <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">GEMINI_API_KEY</code>,{' '}
+                  <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">OPENAI_API_KEY</code> or{' '}
+                  <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">NVIDIA_API_KEY</code>{' '}
                   (and optional{' '}
                   <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">AI_PROVIDER</code>) to{' '}
                   <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">.env.local</code>.

@@ -7,7 +7,7 @@ export class AIConfigError extends Error {
   readonly code = 'AI_NOT_CONFIGURED' as const;
 
   constructor(
-    message = 'AI provider is not configured. Set GEMINI_API_KEY or OPENAI_API_KEY in .env.local.'
+    message = 'AI provider is not configured. Set GEMINI_API_KEY, OPENAI_API_KEY or NVIDIA_API_KEY in .env.local.'
   ) {
     super(message);
     this.name = 'AIConfigError';

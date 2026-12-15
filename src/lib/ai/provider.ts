@@ -3,7 +3,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import { AIConfigError, AIProviderError } from './errors';
 
-export type AIProviderName = 'gemini' | 'openai';
+export type AIProviderName = 'gemini' | 'openai' | 'nvidia';
 
 export interface ChatHistoryTurn {
   role: 'USER' | 'ASSISTANT';
@@ -39,18 +39,26 @@ export interface AIProviderEnv {
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
   OPENAI_FALLBACK_MODELS?: string;
+  NVIDIA_API_KEY?: string;
+  NVIDIA_MODEL?: string;
+  NVIDIA_FALLBACK_MODELS?: string;
+  NVIDIA_BASE_URL?: string;
   [key: string]: string | undefined;
 }
 
 export interface MockClients {
   gemini?: GoogleGenAI;
   openai?: OpenAI;
+  nvidia?: OpenAI;
   retryDelayMs?: number;
   attemptTimeoutMs?: number;
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
+// NVIDIA NIM hosted API is OpenAI-compatible; default model can be overridden with NVIDIA_MODEL.
+const DEFAULT_NVIDIA_MODEL = 'qwen/qwen4-35b-a3b';
+const DEFAULT_NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const DEFAULT_RETRY_DELAY_MS = 350;
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 20_000;
 const TRANSIENT_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
@@ -273,6 +281,20 @@ function getOpenAIFallbackModels(
   }
   if (primaryModel.trim().toLowerCase() !== DEFAULT_OPENAI_MODEL) {
     return [DEFAULT_OPENAI_MODEL];
+  }
+  return [];
+}
+
+function getNvidiaFallbackModels(
+  primaryModel: string,
+  configuredFallbacks?: string
+): string[] {
+  const explicit = parseFallbackModels(configuredFallbacks, primaryModel);
+  if (explicit.length > 0) {
+    return explicit;
+  }
+  if (primaryModel.trim().toLowerCase() !== DEFAULT_NVIDIA_MODEL) {
+    return [DEFAULT_NVIDIA_MODEL];
   }
   return [];
 }
@@ -569,21 +591,23 @@ function buildOpenAIChatMessages(
   ];
 }
 
-function createOpenAIProvider(
+function createOpenAICompatibleProvider(
   client: OpenAI,
   modelName: string,
   retryDelayMs: number,
   attemptTimeoutMs: number,
-  configuredFallbacks?: string
+  options: {
+    providerName: 'openai' | 'nvidia';
+    label: string;
+    fallbackModels: string[];
+    useJsonObjectFormat: boolean;
+  }
 ): AIProvider {
-  const attemptModels = [
-    modelName,
-    modelName,
-    ...getOpenAIFallbackModels(modelName, configuredFallbacks),
-  ];
+  const { providerName, label, fallbackModels, useJsonObjectFormat } = options;
+  const attemptModels = [modelName, modelName, ...fallbackModels];
 
   return {
-    providerName: 'openai',
+    providerName,
     modelName,
     async generateStructuredJSON<T>({
       systemPrompt,
@@ -598,18 +622,18 @@ function createOpenAIProvider(
           operation: async (candidateModel) => {
             const completion = await client.chat.completions.create({
               model: candidateModel,
-              response_format: { type: 'json_object' },
+              ...(useJsonObjectFormat ? { response_format: { type: 'json_object' as const } } : {}),
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPrompt },
               ],
             });
             const content = completion.choices[0]?.message?.content;
-            return parseStructuredOutput(content, schema, 'OpenAI');
+            return parseStructuredOutput(content, schema, label);
           },
         });
       } catch (err) {
-        throw wrapProviderCallError(err, 'OpenAI');
+        throw wrapProviderCallError(err, label);
       }
     },
     async generateChatResponse({
@@ -629,13 +653,13 @@ function createOpenAIProvider(
             });
             const text = completion.choices[0]?.message?.content?.trim();
             if (!text) {
-              throw new AIProviderError('OpenAI returned an empty chat response.');
+              throw new AIProviderError(`${label} returned an empty chat response.`);
             }
             return text;
           },
         });
       } catch (err) {
-        throw wrapProviderCallError(err, 'OpenAI');
+        throw wrapProviderCallError(err, label);
       }
     },
     generateChatStream({
@@ -647,7 +671,7 @@ function createOpenAIProvider(
         models: attemptModels,
         retryDelayMs,
         attemptTimeoutMs,
-        providerLabel: 'OpenAI',
+        providerLabel: label,
         openStream: (candidateModel) =>
           client.chat.completions.create({
             model: candidateModel,
@@ -667,6 +691,7 @@ function resolveProviderSelection(env: AIProviderEnv): {
   const configuredProvider = nonEmpty(env.AI_PROVIDER)?.toLowerCase();
   const geminiKey = nonEmpty(env.GEMINI_API_KEY);
   const openaiKey = nonEmpty(env.OPENAI_API_KEY);
+  const nvidiaKey = nonEmpty(env.NVIDIA_API_KEY);
 
   if (configuredProvider === 'gemini') {
     if (!geminiKey) {
@@ -686,9 +711,18 @@ function resolveProviderSelection(env: AIProviderEnv): {
     return { provider: 'openai', apiKey: openaiKey };
   }
 
+  if (configuredProvider === 'nvidia') {
+    if (!nvidiaKey) {
+      throw new AIConfigError(
+        'AI_PROVIDER is set to "nvidia" but NVIDIA_API_KEY is missing in .env.local.'
+      );
+    }
+    return { provider: 'nvidia', apiKey: nvidiaKey };
+  }
+
   if (configuredProvider !== undefined) {
     throw new AIConfigError(
-      `Unsupported AI_PROVIDER "${configuredProvider}". Expected "gemini" or "openai".`
+      `Unsupported AI_PROVIDER "${configuredProvider}". Expected "gemini", "openai" or "nvidia".`
     );
   }
 
@@ -698,6 +732,10 @@ function resolveProviderSelection(env: AIProviderEnv): {
 
   if (openaiKey) {
     return { provider: 'openai', apiKey: openaiKey };
+  }
+
+  if (nvidiaKey) {
+    return { provider: 'nvidia', apiKey: nvidiaKey };
   }
 
   throw new AIConfigError();
@@ -726,15 +764,27 @@ export function createAIProvider(
     );
   }
 
+  if (provider === 'nvidia') {
+    const modelName = nonEmpty(env.NVIDIA_MODEL) ?? DEFAULT_NVIDIA_MODEL;
+    const baseURL = nonEmpty(env.NVIDIA_BASE_URL) ?? DEFAULT_NVIDIA_BASE_URL;
+    const client = clients?.nvidia ?? new OpenAI({ apiKey, baseURL });
+    return createOpenAICompatibleProvider(client, modelName, retryDelayMs, attemptTimeoutMs, {
+      providerName: 'nvidia',
+      label: 'NVIDIA NIM',
+      fallbackModels: getNvidiaFallbackModels(modelName, env.NVIDIA_FALLBACK_MODELS),
+      // Not every NIM model supports response_format json_object; rely on prompt + Zod validation.
+      useJsonObjectFormat: false,
+    });
+  }
+
   const modelName = nonEmpty(env.OPENAI_MODEL) ?? DEFAULT_OPENAI_MODEL;
   const client = clients?.openai ?? new OpenAI({ apiKey });
-  return createOpenAIProvider(
-    client,
-    modelName,
-    retryDelayMs,
-    attemptTimeoutMs,
-    env.OPENAI_FALLBACK_MODELS
-  );
+  return createOpenAICompatibleProvider(client, modelName, retryDelayMs, attemptTimeoutMs, {
+    providerName: 'openai',
+    label: 'OpenAI',
+    fallbackModels: getOpenAIFallbackModels(modelName, env.OPENAI_FALLBACK_MODELS),
+    useJsonObjectFormat: true,
+  });
 }
 
 /**
